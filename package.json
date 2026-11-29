@@ -1,0 +1,16 @@
+{
+  "name": "aplikant-polska",
+  "version": "1.0.0",
+  "description": "Aplikant Polska – pojedynki i egzamin próbny z oficjalnych testów na aplikację adwokacką i radcowską",
+  "author": "Zafarbek Ergashov",
+  "private": true,
+  "dependencies": {
+    "@capacitor-firebase/authentication": "^8.6.0",
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/cli": "^8.6.3",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/share": "^8.0.3",
+    "firebase": "^12.19.0"
+  }
+}

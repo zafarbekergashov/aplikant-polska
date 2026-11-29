@@ -1,0 +1,28 @@
+{
+  "project_info": {
+    "project_number": "119369661815",
+    "firebase_url": "https://aplikant-polska-default-rtdb.europe-west1.firebasedatabase.app",
+    "project_id": "aplikant-polska",
+    "storage_bucket": "aplikant-polska.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:119369661815:android:c847cf52062ccec2613572",
+        "android_client_info": { "package_name": "pl.aplikantpolska.app" }
+      },
+      "oauth_client": [
+        { "client_id": "119369661815-he8hket234men2do34nlrske5n2vn729.apps.googleusercontent.com", "client_type": 3 }
+      ],
+      "api_key": [ { "current_key": "AIzaSyAET575hrUEPhAYDuYimEbDfA09jU5Ieu8" } ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            { "client_id": "119369661815-he8hket234men2do34nlrske5n2vn729.apps.googleusercontent.com", "client_type": 3 }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

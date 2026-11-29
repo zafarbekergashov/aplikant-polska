@@ -1,0 +1,9 @@
+{
+  "appId": "pl.aplikantpolska.app",
+  "appName": "Aplikant Polska",
+  "webDir": "www",
+  "android": { "backgroundColor": "#0F172A" },
+  "plugins": {
+    "FirebaseAuthentication": { "skipNativeAuth": true, "providers": ["google.com"] }
+  }
+}

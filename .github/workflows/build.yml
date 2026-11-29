@@ -1,0 +1,76 @@
+name: Budowa i publikacja
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    env:
+      HAS_KEY: ${{ secrets.KEYSTORE_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Capacitor sync
+        run: |
+          npm ci
+          npx cap sync android
+      - name: APK (instalacja na telefonie)
+        working-directory: android
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          mv app/build/outputs/apk/debug/app-debug.apk ../Aplikant-Polska.apk
+      - name: AAB (Google Play)
+        if: ${{ env.HAS_KEY == 'true' }}
+        working-directory: android
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > $RUNNER_TEMP/upload.jks
+          export KEYSTORE_PATH=$RUNNER_TEMP/upload.jks
+          ./gradlew bundleRelease --no-daemon
+          mv app/build/outputs/bundle/release/app-release.aab ../Aplikant-Polska.aab
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Aplikant Polska 1.0.${{ github.run_number }}
+          body: |
+            Aplikant-Polska.apk – plik do bezpośredniej instalacji na telefonie z Androidem.
+            Wersja w przeglądarce: https://zafarbekergashov.github.io/aplikant-polska/
+          files: |
+            Aplikant-Polska.apk
+            Aplikant-Polska.aab
+          fail_on_unmatched_files: false
+
+  web:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: www
+      - id: deploy
+        uses: actions/deploy-pages@v4

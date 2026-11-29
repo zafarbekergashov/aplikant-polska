@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Aplikant Polska</string>
+    <string name="title_activity_main">Aplikant Polska</string>
+    <string name="package_name">pl.aplikantpolska.app</string>
+    <string name="custom_url_scheme">pl.aplikantpolska.app</string>
+</resources>
