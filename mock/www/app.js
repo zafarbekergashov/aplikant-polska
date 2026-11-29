@@ -200,10 +200,10 @@ function findOnline() { if (!S.name) { go('onb'); return; } if (!db || !ready())
     if (!r.committed || view !== 'search') return;
     if (partner) { createMatch(partner).then(openMatch).catch(() => { toast('Błąd połączenia'); go('duelmenu'); }); return; }
     listenPending(); lobbyIv = setInterval(() => db.ref('lobby').transaction(cur => cur && cur.uid === uid ? Object.assign(cur, {ts:now()}) : cur), 5000);
-    fallbackT = setTimeout(() => { db.ref('lobby').transaction(cur => cur && cur.uid === uid ? null : undefined).then(r2 => { if (r2.committed && view === 'search') { stopWaiting(); startShadow(); } }); }, WAIT_MS);
+    fallbackT = setTimeout(() => { let mine = false; db.ref('lobby').transaction(cur => { mine = !!(cur && cur.uid === uid); return mine ? null : cur; }).then(r2 => { if (r2.committed && mine && view === 'search') { stopWaiting(); startShadow(); } }).catch(() => { if (view === 'search') { stopWaiting(); startShadow(); } }); }, WAIT_MS);
   }).catch(() => { toast('Błąd połączenia'); go('duelmenu'); }); }
 function startShadow() { const qs = pickQs(DUEL_N); startLocal('shadow', qs, makeAI(SHADOW, 'Przeciwnik AI')); }
-function cancelSearch() { stopWaiting(); clearTimers(); if (ready()) { db.ref('lobby').transaction(cur => cur && cur.uid === uid ? null : undefined); if (waitCode) db.ref('rooms/' + waitCode).remove(); } waitCode = null; }
+function cancelSearch() { stopWaiting(); clearTimers(); if (ready()) { db.ref('lobby').transaction(cur => cur && cur.uid === uid ? null : cur); if (waitCode) db.ref('rooms/' + waitCode).remove(); } waitCode = null; }
 V.search = () => `<div class="center"><div class="pulse">${av(S.name, 'lg')}</div><h1>Szukamy przeciwnika…</h1><p class="mute" style="max-width:330px">Jeśli w ciągu 10 sekund nikt nie dołączy, zagrasz z przeciwnikiem AI (będzie wyraźnie oznaczony).</p><button class="btn ghost" style="max-width:260px" data-act="cancel">Anuluj</button></div>`;
 const genCode = () => Array.from({length:6}, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.random() * 31 | 0]).join('');
 function invite() { if (!needOnline()) return; waitCode = genCode(); db.ref('rooms/' + waitCode).set({host:uid, name:S.name.slice(0, 24), rating:S.rating, ts:firebase.database.ServerValue.TIMESTAMP}).then(() => { listenPending(); go('wait'); }).catch(() => toast('Błąd połączenia')); }
