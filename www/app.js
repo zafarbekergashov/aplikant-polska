@@ -1,49 +1,76 @@
 /* Aplikant Polska – logika aplikacji. Autor: Zafarbek Ergashov */
 (() => {
 'use strict';
+const VER = '1.1';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const CATS = {cywilne:'Prawo cywilne',karne:'Prawo karne',gospodarcze:'Prawo gospodarcze i handlowe',administracyjne:'Prawo administracyjne',konstytucja:'Konstytucja i prawo UE'};
-const EXDATE = {2024:'28.09.2024 r.',2025:'27.09.2025 r.',2026:'26.09.2026 r.'};
+const ic = window.ic;
+const BR = {konst:'Prawo konstytucyjne',cyw:'Prawo cywilne',pcyw:'Postępowanie cywilne',rodz:'Prawo rodzinne i opiekuńcze',hand:'Prawo handlowe',karne:'Prawo karne',pkarne:'Postępowanie karne',kks:'Prawo karne skarbowe',wykr:'Prawo wykroczeń',adm:'Prawo administracyjne',padm:'Postępowanie administracyjne',praca:'Prawo pracy',ue:'Prawo Unii Europejskiej',ustr:'Ustrój zawodów prawniczych'};
+const BR_TOP = ['cyw','karne','pcyw','adm','hand','konst'];
+const YEARS = [2026, 2025, 2024];
 const RANKS = [['Student',0],['Aplikant',1100],['Asesor',1250],['Adwokat',1400],['Mecenas',1600]];
-const DUEL_N = 6, SEC = 20, REV = 3500, EXN = 150, EXMIN = 150, PASS = 100, WAIT_MS = 10000;
-const DIFF = {pocz:{n:'Początkujący',acc:[.45,.55],d:[7000,15000]},apl:{n:'Aplikant',acc:[.65,.75],d:[5000,12000]},mec:{n:'Mecenas',acc:[.85,.92],d:[3000,8000]}};
-const SHADOW = {acc:[.65,.80],d:[4000,12000]};
+const DUEL_N = 10, SEC = 15, REV = 3500, EXN = 150, EXMIN = 150, PASS = 100, WAIT_MS = 10000, CODE_TTL = 600000;
+const DIFF = {pocz:{n:'Początkujący',d:'Bot odpowiada wolniej i częściej się myli',acc:[.45,.55],t:[.55,.95]},apl:{n:'Aplikant',d:'Wyrównana gra, umiarkowane tempo',acc:[.65,.75],t:[.35,.8]},mec:{n:'Mecenas',d:'Szybkie i niemal bezbłędne odpowiedzi',acc:[.88,.95],t:[.15,.5]}};
+const SHADOW = {acc:[.65,.80],t:[.27,.8]};
 const PL_NAMES = ['Kamila Nowak','Jakub Wiśniewski','Zuzanna Kowalczyk','Michał Lewandowski','Aleksandra Wójcik','Piotr Kamiński','Natalia Zielińska','Tomasz Szymański','Julia Woźniak','Mateusz Dąbrowski','Weronika Kozłowska','Bartosz Jankowski','Oliwia Mazur','Krzysztof Krawczyk','Magdalena Piotrowska','Paweł Grabowski','Karolina Pawłowska','Adam Michalski','Agnieszka Król','Łukasz Wieczorek'];
-const CITIES = ['Kraków','Warszawa','Wrocław','Poznań','Gdańsk','Łódź','Lublin','Katowice','Szczecin','Białystok','Toruń','Rzeszów','Olsztyn','Opole','Kielce'];
-const UNIS = ['UJ','UW','UWr','UAM','UG','UŁ','UMCS','KUL','UŚ','US','UwB','UMK','UR','UWM','UO','SWPS','ALK','UKSW'];
-const COLORS = ['#0F172A','#10B981','#6366F1','#F59E0B','#EF4444','#0EA5E9','#EC4899','#64748B'];
+const SRC = {duel:'Pojedynek',exam:'Egzamin próbny',train:'Szybki trening',bot:'Trening z botem'};
 const KEY = 'aplikant-polska-v1';
-const def = {name:'',city:'',uni:'',rating:1000,points:0,games:0,wins:0,losses:0,draws:0,correct:0,answered:0,days:[],lastDay:'',streak:0,mist:{},hist:[],theme:'auto',exam:null,exams:[],qver:0,cat:'all',diff:'apl',pcount:10,ptimer:0,weekPts:{},weekKey:''};
+const def = {name:'',rating:1000,points:0,games:0,wins:0,losses:0,draws:0,correct:0,answered:0,days:[],lastDay:'',streak:0,maxStreak:0,mist:{},okIds:{},hist:[],theme:'light',size:'std',remind:'',exam:null,exams:[],xsrc:'mix',qver:0,branch:'all',year:'all',bot:{diff:'apl',n:10,sec:15},weekPts:0,weekKey:'',badges:{},lastRank:{},rtab:'all',fast:0,mecWin:0};
 let S; try { S = Object.assign({}, def, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { S = {...def}; }
+for (const [k, v] of Object.entries(S.mist || {})) if (typeof v !== 'object') S.mist[k] = {c:v, src:'duel', t:Date.now(), p:''};
+if (typeof S.weekPts !== 'number') S.weekPts = 0;
+if (!S.bot || typeof S.bot !== 'object') S.bot = {...def.bot};
+if (S.rtab === 'global') S.rtab = 'all'; if (S.rtab === 'weekly') S.rtab = 'week';
+if (S.cat && S.cat !== 'all' && !S.branchSet) { S.branchSet = 1; }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 const isNative = !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform());
 const plug = n => window.Capacitor && Capacitor.Plugins && Capacitor.Plugins[n];
-/* ---------- motyw ---------- */
-function applyTheme() { const dark = S.theme === 'dark' || (S.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches); document.documentElement.dataset.theme = dark ? 'dark' : 'light'; const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = dark ? '#0B1120' : '#0F172A'; }
+/* ---------- wygląd ---------- */
+function applyTheme() { const dark = S.theme === 'dark' || (S.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches); document.documentElement.dataset.theme = dark ? 'dark' : 'light'; document.documentElement.dataset.size = S.size === 'large' ? 'large' : 'std'; const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = dark ? '#132548' : '#6CABDD';
+  const SB = plug('StatusBar'); if (SB) { SB.setOverlaysWebView({overlay:false}).catch(() => {}); SB.setBackgroundColor({color:dark ? '#132548' : '#6CABDD'}).catch(() => {}); SB.setStyle({style:dark ? 'DARK' : 'LIGHT'}).catch(() => {}); } }
 applyTheme(); matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
 /* ---------- pomocnicze ---------- */
-const hash = s => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); };
 const ini = n => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') || '?';
-const av = (n, cls = '', ai = false) => `<div class="av ${cls}" style="background:${COLORS[hash(n) % COLORS.length]}" aria-hidden="true">${esc(ini(n))}${ai ? '<span class="ai">AI</span>' : ''}</div>`;
+const short = n => { const p = String(n || '').trim().split(/\s+/); return p.length > 1 ? p[0] + ' ' + p[1][0] + '.' : p[0] || '?'; };
 const toast = t => { const d = document.createElement('div'); d.className = 'toast'; d.setAttribute('role', 'status'); d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2600); };
 const say = t => { const l = $('#live'); l.textContent = ''; setTimeout(() => l.textContent = t, 40); };
 const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const rnd = (a, b) => a + Math.random() * (b - a);
 const plural = (n, a, b, c) => n === 1 ? a : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20)) ? b : c;
+const pyt = n => n + ' ' + plural(n, 'pytanie', 'pytania', 'pytań');
+const num = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 const rankOf = r => { let x = RANKS[0][0]; for (const [n, m] of RANKS) if (r >= m) x = n; return x; };
-const nextRank = r => RANKS.find(([, m]) => m > r);
 const warsawDate = (t = Date.now()) => new Intl.DateTimeFormat('en-CA', {timeZone:'Europe/Warsaw', year:'numeric', month:'2-digit', day:'2-digit'}).format(new Date(t));
-function weekKey(t = Date.now()) { const d = new Date(warsawDate(t) + 'T12:00:00Z'); const wd = (d.getUTCDay() + 6) % 7; d.setUTCDate(d.getUTCDate() - wd); return d.toISOString().slice(0, 10); }
-function weekEnds() { const k = weekKey(); const d = new Date(k + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + 6); return d.toLocaleDateString('pl-PL', {day:'numeric', month:'long'}) + ', 23:59'; }
+function weekKey(t = Date.now()) { const d = new Date(warsawDate(t) + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7); return d.toISOString().slice(0, 10); }
+function monthWeeks() { const m = warsawDate().slice(0, 7); const out = []; const d = new Date(m + '-01T12:00:00Z'); d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7); for (let i = 0; i < 6; i++) { const k = d.toISOString().slice(0, 10); if (k.slice(0, 7) <= m) out.push(k); d.setUTCDate(d.getUTCDate() + 7); } return out; }
 const fmt = ms => { ms = Math.max(0, ms); const t = Math.floor(ms / 1000); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60; return (h ? h + ':' : '') + String(m).padStart(h ? 2 : 1, '0') + ':' + String(s).padStart(2, '0'); };
-function tickPassa() { const t = warsawDate(); if (S.lastDay === t) return; const y = warsawDate(Date.now() - 864e5); S.streak = S.lastDay === y ? S.streak + 1 : 1; S.lastDay = t; S.days = (S.days || []).concat(t).slice(-60); save(); }
+const secs = ms => (ms / 1000).toFixed(1).replace('.', ',') + ' s';
+const relDay = t => { const d = warsawDate(t), n = warsawDate(); if (d === n) return 'dziś'; if (d === warsawDate(Date.now() - 864e5)) return 'wczoraj'; return new Date(t).toLocaleDateString('pl-PL', {day:'numeric', month:'long'}); };
+function tickPassa() { const t = warsawDate(); if (S.lastDay === t) return; const y = warsawDate(Date.now() - 864e5); S.streak = S.lastDay === y ? S.streak + 1 : 1; S.maxStreak = Math.max(S.maxStreak || 0, S.streak); S.lastDay = t; S.days = (S.days || []).concat(t).slice(-60); save(); }
 /* ---------- pytania ---------- */
-let Q = [], QBY = {};
+let Q = [], QBY = {}, BRN = {};
 const playable = () => Q.filter(q => q.status !== 'outdated');
-function setQ(arr) { Q = arr; QBY = {}; for (const q of Q) QBY[q.id] = q; }
-const ex = q => q.explanation;
-function track(q, ok) { S.answered++; if (ok) { S.correct++; if (q.id in S.mist) { S.mist[q.id]++; if (S.mist[q.id] >= 2) delete S.mist[q.id]; } } else { S.mist[q.id] = 0; } }
+function setQ(arr) { Q = arr; QBY = {}; BRN = {}; for (const q of Q) { QBY[q.id] = q; if (q.status !== 'outdated') BRN[q.branch] = (BRN[q.branch] || 0) + 1; } }
+const pool = () => playable().filter(q => (S.branch === 'all' || q.branch === S.branch) && (S.year === 'all' || q.year === +S.year));
+const pickQs = n => { let p = pool(); if (p.length < n) p = playable(); return shuffle(p).slice(0, n); };
+const mastery = b => { const ids = playable().filter(q => q.branch === b); return ids.length ? Math.round(100 * ids.filter(q => S.okIds[q.id]).length / ids.length) : 0; };
+function track(q, pick, src) { const ok = pick === q.correctAnswer; S.answered++; if (ok) { S.correct++; S.okIds[q.id] = 1; const m = S.mist[q.id]; if (m) { m.c++; if (m.c >= 2) delete S.mist[q.id]; } } else S.mist[q.id] = {c:0, src, t:Date.now(), p:pick && pick !== '-' ? pick : ''}; return ok; }
+/* ---------- odznaki ---------- */
+const BADGES = [
+ ['first','Pierwszy pojedynek','trophy',() => S.games >= 1],
+ ['s7','Seria 7 dni','flame',() => (S.maxStreak || 0) >= 7],
+ ['w10','10 wygranych','medal',() => S.wins >= 10],
+ ['exam','Egzamin zdany','doc',() => (S.exams || []).some(x => x.s >= PASS && (x.n || EXN) >= 140)],
+ ['fast','Błyskawica','bolt',() => S.fast > 0 && S.fast <= 2000],
+ ['c100','100 poprawnych','check',() => S.correct >= 100],
+ ['s30','Seria 30 dni','flame',() => (S.maxStreak || 0) >= 30],
+ ['w50','50 wygranych','medal',() => S.wins >= 50],
+ ['mec','Mecenas','gavel',() => S.mecWin > 0],
+ ['top10','Top 10','trophy',() => !!S.top10],
+ ['allbr','Wszystkie działy','cat',() => Q.length > 0 && Object.keys(BR).every(b => !BRN[b] || playable().some(q => q.branch === b && S.okIds[q.id]))],
+ ['a1000','1000 odpowiedzi','history',() => S.answered >= 1000]];
+function checkBadges() { let n = 0; for (const [k, l, , f] of BADGES) if (!S.badges[k] && f()) { S.badges[k] = Date.now(); n++; setTimeout(() => toast('Nowa odznaka: ' + l), 400 + (n - 1) * 2700); } if (n) save(); }
+const badgeCount = () => BADGES.filter(b => S.badges[b[0]]).length;
 /* ---------- Firebase ---------- */
 let db = null, uid = null, off = 0, online = false, authUser = null;
 const now = () => Date.now() + off;
@@ -52,310 +79,383 @@ function fbInit() {
   if (!window.FB_CONFIG || !window.firebase) return;
   try {
     firebase.initializeApp(window.FB_CONFIG); db = firebase.database();
-    firebase.auth().onAuthStateChanged(u => { authUser = u; if (u) { uid = u.uid; pushProfile(); checkLink(); syncQuestions(); if (['home','rank','profile'].includes(view)) render(); } else firebase.auth().signInAnonymously().catch(() => {}); });
+    firebase.auth().onAuthStateChanged(u => { authUser = u; if (u) { uid = u.uid; pushProfile(); checkLink(); syncQuestions(); if (['home','profile','duel','invite','rank'].includes(view)) render(); } else firebase.auth().signInAnonymously().catch(() => {}); });
     db.ref('.info/serverTimeOffset').on('value', s => off = s.val() || 0);
-    db.ref('.info/connected').on('value', s => { online = !!s.val(); const el = $('#net'); if (el) el.textContent = online ? 'online' : 'offline'; });
+    db.ref('.info/connected').on('value', s => { online = !!s.val(); });
   } catch (e) { console.warn(e); db = null; }
 }
-function pushProfile() { if (!ready() || !S.name) return; db.ref('users/' + uid).update({name:S.name.slice(0, 24), rating:S.rating, games:S.games, wins:S.wins, points:S.points, city:S.city || null, uni:S.uni || null, ts:firebase.database.ServerValue.TIMESTAMP}).catch(() => {}); }
-function addWeekly(p) { if (p <= 0) return; const wk = weekKey(); if (S.weekKey !== wk) { S.weekKey = wk; S.weekPts = 0; } S.weekPts = (+S.weekPts || 0) + p; save(); if (!ready() || !S.name) return; db.ref('weekly/' + wk + '/' + uid).set({name:S.name.slice(0, 24), pts:S.weekPts, city:S.city || null, uni:S.uni || null}).catch(() => {}); }
-function syncQuestions() { if (!ready()) return; db.ref('meta/qver').once('value').then(s => { const v = s.val() | 0; if (v > (S.qver || 1)) return db.ref('questions').once('value').then(qs => { const arr = qs.val(); if (Array.isArray(arr) && arr.length > 100) { setQ(arr.filter(Boolean)); try { localStorage.setItem(KEY + '-q', JSON.stringify(arr)); } catch (e) {} S.qver = v; save(); toast('Zaktualizowano bazę pytań'); } }); }).catch(() => {}); }
+function pushProfile() { if (!ready() || !S.name) return; db.ref('users/' + uid).update({name:S.name.slice(0, 24), rating:S.rating, games:S.games, wins:S.wins, points:S.points, ts:firebase.database.ServerValue.TIMESTAMP}).catch(() => {}); }
+function addWeekly(p) { if (p <= 0) return; const wk = weekKey(); if (S.weekKey !== wk) { S.weekKey = wk; S.weekPts = 0; } S.weekPts += p; save(); if (!ready() || !S.name) return; db.ref('weekly/' + wk + '/' + uid).set({name:S.name.slice(0, 24), pts:S.weekPts}).catch(() => {}); }
+function syncQuestions() { if (!ready()) return; db.ref('meta/qver').once('value').then(s => { const v = s.val() | 0; if (v > (S.qver || 1)) return db.ref('questions').once('value').then(qs => { const arr = qs.val(); if (Array.isArray(arr) && arr.length > 100 && arr[0].branch) { setQ(arr.filter(Boolean)); try { localStorage.setItem(KEY + '-q', JSON.stringify(arr)); } catch (e) {} S.qver = v; save(); toast('Zaktualizowano bazę pytań'); } }); }).catch(() => {}); }
+/* ranking */
+const LB = {}, LBP = {};
+function loadLB(tab) { if (!ready()) return; const c = LB[tab]; if (LBP[tab] || (c && Date.now() - c.t < 60000)) return;
+  let p;
+  if (tab === 'all') p = db.ref('users').orderByChild('rating').limitToLast(500).once('value').then(s => { const a = []; s.forEach(c => { const v = c.val(); if (v && v.name) a.push({id:c.key, n:v.name, v:v.rating | 0, w:v.wins | 0}); }); return a; });
+  else { const wks = tab === 'week' ? [weekKey()] : monthWeeks(); p = Promise.all(wks.map(w => db.ref('weekly/' + w).orderByChild('pts').limitToLast(300).once('value'))).then(ss => { const m = {}; ss.forEach(s => s.forEach(c => { const v = c.val(); if (!v || !v.name) return; const o = m[c.key] = m[c.key] || {id:c.key, n:v.name, v:0}; o.v += v.pts | 0; o.n = v.name; })); return Object.values(m); }); }
+  LBP[tab] = 1;
+  p.then(list => { list.sort((a, b) => b.v - a.v); LB[tab] = {t:Date.now(), list}; const me = list.findIndex(x => x.id === uid); if (tab === 'all' && me >= 0 && me < 10 && list.length >= 10) { S.top10 = 1; checkBadges(); } })
+   .catch(() => { LB[tab] = {t:Date.now() - 45000, list:[], err:1}; })
+   .then(() => { LBP[tab] = 0; if ((view === 'rank' && (S.rtab || 'all') === tab) || (tab === 'all' && ['home','profile'].includes(view))) render(); }); }
 /* logowanie Google */
 async function googleSignIn() {
-  if (!window.firebase) return;
+  if (!window.firebase || !db) { toast('Logowanie wymaga internetu'); return; }
   try {
     let cred;
-    if (isNative) {
-      const FA = plug('FirebaseAuthentication'); if (!FA) { toast('Logowanie Google jest niedostępne'); return; }
-      const r = await FA.signInWithGoogle({skipNativeAuth:true}); const tok = r.credential && r.credential.idToken; if (!tok) throw new Error('no token');
-      cred = firebase.auth.GoogleAuthProvider.credential(tok);
-    }
+    if (isNative) { const FA = plug('FirebaseAuthentication'); if (!FA) { toast('Logowanie Google jest niedostępne'); return; } const r = await FA.signInWithGoogle({skipNativeAuth:true}); const tok = r.credential && r.credential.idToken; if (!tok) throw new Error('no token'); cred = firebase.auth.GoogleAuthProvider.credential(tok); }
     const auth = firebase.auth(); const cur = auth.currentUser;
     try {
       if (cred) { if (cur && cur.isAnonymous) await cur.linkWithCredential(cred); else await auth.signInWithCredential(cred); }
       else { const p = new firebase.auth.GoogleAuthProvider(); if (cur && cur.isAnonymous) await cur.linkWithPopup(p); else await auth.signInWithPopup(p); }
     } catch (e) {
-      if (e && e.code === 'auth/credential-already-in-use') { const c = e.credential || cred; await auth.signInWithCredential(c); const snap = await db.ref('users/' + auth.currentUser.uid).once('value'); const v = snap.val(); if (v) { S.name = v.name || S.name; S.rating = v.rating || S.rating; S.games = v.games || S.games; S.wins = v.wins || S.wins; S.points = v.points || S.points; S.city = v.city || ''; S.uni = v.uni || ''; save(); } }
+      if (e && e.code === 'auth/credential-already-in-use') { const c = e.credential || cred; await auth.signInWithCredential(c); const v = (await db.ref('users/' + auth.currentUser.uid).once('value')).val(); if (v) { S.name = v.name || S.name; S.rating = v.rating || S.rating; S.games = Math.max(S.games, v.games || 0); S.wins = Math.max(S.wins, v.wins || 0); S.points = Math.max(S.points, v.points || 0); save(); } }
       else throw e;
     }
-    const u = firebase.auth().currentUser; if (u && !S.name && u.displayName) { S.name = u.displayName.slice(0, 24); save(); }
-    toast('Zalogowano przez Google'); pushProfile(); render();
+    const u = firebase.auth().currentUser; authUser = u; uid = u.uid; if (u && !S.name && u.displayName) { S.name = u.displayName.slice(0, 24); tickPassa(); save(); }
+    toast('Połączono z kontem Google'); pushProfile(); if (view === 'onb') go('home', true); else render();
   } catch (e) { console.warn(e); toast('Nie udało się zalogować przez Google'); }
 }
-async function signOut() { try { const FA = plug('FirebaseAuthentication'); if (FA) await FA.signOut(); } catch (e) {} await firebase.auth().signOut(); toast('Wylogowano'); }
-/* ---------- widoki ---------- */
-let view = 'home';
-const NAVLESS = ['match','search','onb','wait','xq'];
-function go(v) { if (v !== view) leaveCleanup(v); view = v; document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('on', b.dataset.go === v || (v === 'xres' && b.dataset.go === 'exam'))); $('#nav').style.display = NAVLESS.includes(v) ? 'none' : ''; render(); window.scrollTo(0, 0); const h = $('#app h1'); if (h) { h.tabIndex = -1; h.focus({preventScroll:true}); } }
-function render() { const f = V[view]; $('#app').innerHTML = f ? f() : ''; }
+async function signOut() { try { const FA = plug('FirebaseAuthentication'); if (FA) await FA.signOut(); } catch (e) {} await firebase.auth().signOut(); toast('Wylogowano'); render(); }
+/* przypomnienie */
+async function setReminder(hhmm) { const LN = plug('LocalNotifications'); if (!LN) { toast('Przypomnienia działają w aplikacji na Androida'); return; }
+  try { await LN.cancel({notifications:[{id:1}]}).catch(() => {}); if (hhmm) { const p = await LN.requestPermissions(); if (p.display !== 'granted') { toast('Brak zgody na powiadomienia'); return; } const [h, m] = hhmm.split(':').map(Number); await LN.schedule({notifications:[{id:1, title:'Aplikant Polska', body:'Czas na naukę – 10 pytań z podstawą prawną czeka na Ciebie.', schedule:{on:{hour:h, minute:m}, allowWhileIdle:true}}]}); }
+    S.remind = hhmm; save(); toast(hhmm ? 'Przypomnienie: codziennie o ' + hhmm : 'Przypomnienie wyłączone'); render(); } catch (e) { console.warn(e); toast('Nie udało się ustawić przypomnienia'); } }
+/* ---------- nawigacja ---------- */
+let view = 'home', stack = [];
+const TOP = ['home','duel','exam','profile'];
+const NONAV = ['onb','match','result','review','invite','xq','xmap','xres','branches','mistakes','rank','badges','bot','source','privacy','about','search'];
+function go(v, reset) { if (v !== view) leaveCleanup(v); if (reset || TOP.includes(v)) stack = []; else if (v !== view) stack.push(view); view = v; render(); window.scrollTo(0, 0); const h = $('#app h1'); if (h) { h.tabIndex = -1; h.focus({preventScroll:true}); } }
+function back() { const p = stack.pop(); if (p) { leaveCleanup(p); view = p; render(); window.scrollTo(0, 0); } else go('home', true); }
+function render() { const f = V[view]; const nav = !NONAV.includes(view); $('#app').classList.toggle('nonav', !nav); $('#app').innerHTML = f ? f() : ''; $('#nav').style.display = nav ? '' : 'none'; if (nav) renderNav(); afterRender(); }
+function renderNav() { const t = [['home','home','Start'],['duel','gavel','Pojedynek'],['exam','doc','Egzamin'],['profile','user','Profil']]; $('#nav').innerHTML = `<div>${t.map(([v, i, l]) => `<button data-go="${v}" class="${view === v ? 'on' : ''}" ${view === v ? 'aria-current="page"' : ''}>${ic(i, 24)}<span>${l}</span></button>`).join('')}</div>`; }
 const V = {};
-const topbar = () => { const nr = nextRank(S.rating); return `<div class="top">${av(S.name)}<div class="rankb"><span class="b">${esc(S.name)}</span><span class="r">${rankOf(S.rating)} · ELO ${S.rating}</span></div><div class="sp"></div><span class="chip" title="Punkty">★ ${S.points}</span><span class="chip" id="net" title="Połączenie">${db ? (online ? 'online' : '…') : 'offline'}</span></div>${nr ? `<div class="small mute" style="margin:-6px 0 12px">Do rangi ${nr[0]}: ${nr[1] - S.rating} ELO</div>` : ''}`; };
-const ICON_DUEL = '<svg viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="34" fill="#fff" opacity=".1"/><path d="M18 18l24 24M54 18L30 42" stroke="#F8FAFC" stroke-width="5" stroke-linecap="round"/><path d="M24 44l-6 6 4 4 6-6M48 44l6 6-4 4-6-6" stroke="#10B981" stroke-width="5" stroke-linecap="round"/></svg>';
-const ICON_BOT = '<svg viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="34" fill="#fff" opacity=".14"/><rect x="17" y="24" width="38" height="30" rx="11" fill="#F8FAFC"/><circle cx="29" cy="39" r="4" fill="#047857"/><circle cx="43" cy="39" r="4" fill="#047857"/><path d="M36 24v-8" stroke="#F8FAFC" stroke-width="3"/><circle cx="36" cy="14" r="4" fill="#0F172A"/></svg>';
-function passa() { const names = ['Pn','Wt','Śr','Cz','Pt','So','Nd']; const t = warsawDate(); const d0 = new Date(weekKey() + 'T12:00:00Z'); const set = new Set(S.days || []); return `<div class="passa">${names.map((n, i) => { const d = new Date(d0); d.setUTCDate(d.getUTCDate() + i); const k = d.toISOString().slice(0, 10); return `<div class="${set.has(k) ? 'on' : ''} ${k === t ? 'today' : ''}">${n}</div>`; }).join('')}</div>`; }
-V.home = () => { const mc = Object.keys(S.mist).length; return `${topbar()}
-<div class="hero">
-<button class="pa duel" data-go="duelmenu"><div><h3>Pojedynek 1v1</h3><p>${DUEL_N} pytań, ${SEC} sekund na odpowiedź. Losowy przeciwnik lub znajomy.</p></div>${ICON_DUEL}</button>
-<button class="pa bot" data-go="botmenu"><div><h3>Trening z Botem</h3><p>Wybierz poziom: Początkujący, Aplikant lub Mecenas.</p></div>${ICON_BOT}</button>
-</div>
-<div class="grid2" style="margin-top:12px">
-<button class="tile" data-act="mistakes"><span class="ic">↺</span><b>Powtórka błędów</b><span class="small mute">${mc} ${plural(mc, 'pytanie', 'pytania', 'pytań')} do powtórki</span></button>
-<button class="tile" data-go="exam"><span class="ic">§</span><b>Tryb Egzaminacyjny</b><span class="small mute">Działy prawa i symulacja 150 pytań</span></button>
-</div>
-<div class="card" style="margin-top:12px"><div class="row"><b>Passa</b><div class="sp"></div><span class="xb" style="color:var(--em2)">${S.streak} ${plural(S.streak, 'dzień', 'dni', 'dni')}</span></div>${passa()}</div>
-<div class="card" style="margin-top:12px"><div class="row" style="justify-content:space-around;text-align:center"><div><div class="xb" style="font-size:21px">${S.games}</div><div class="small mute">Pojedynki</div></div><div><div class="xb" style="font-size:21px">${S.wins}</div><div class="small mute">Wygrane</div></div><div><div class="xb" style="font-size:21px">${S.answered ? Math.round(100 * S.correct / S.answered) : 0}%</div><div class="small mute">Skuteczność</div></div></div></div>
-<p class="note">Pytania: oficjalne zestawy z egzaminów wstępnych na aplikację adwokacką i radcowską (2024–2026) z wykazami prawidłowych odpowiedzi. Zweryfikowano zmiany przepisów do 29.11.2026 r.</p>`; };
-V.duelmenu = () => `<h1>Pojedynek 1v1</h1><p class="mute">${DUEL_N} losowych pytań, ${SEC} s na odpowiedź, punkty za poprawność i szybkość.</p>
-<div class="lst">
-<button class="li" data-act="find"><span class="av" style="background:var(--em)">⚔</span><div class="sp"><div class="b">Losowy przeciwnik</div><div class="small mute">Gra z osobą online. Jeśli nikt nie dołączy w ciągu 10 s, zagrasz z oznaczonym przeciwnikiem AI.</div></div></button>
-<button class="li" data-act="invite"><span class="av" style="background:#6366F1">✉</span><div class="sp"><div class="b">Zaproś znajomego</div><div class="small mute">Wyślij link lub kod do prywatnego pojedynku.</div></div></button>
-<button class="li" data-go="join"><span class="av" style="background:#64748B">#</span><div class="sp"><div class="b">Mam kod zaproszenia</div><div class="small mute">Dołącz do pokoju znajomego.</div></div></button>
-<button class="li" data-go="botmenu"><span class="av" style="background:#047857">AI</span><div class="sp"><div class="b">Trening z Botem</div><div class="small mute">Bez wpływu na ranking ELO, punkty do Ligi Tygodniowej.</div></div></button>
-</div>
-<h2>Ostatnie pojedynki</h2><div class="lst">${(S.hist || []).slice(-6).reverse().map(h => `<div class="li">${av(h.op, 'sm', h.ai)}<div class="sp"><div class="b">${esc(h.op)}</div><div class="small mute">${esc(h.d)}${h.ai ? ' · AI' : ''}</div></div><span class="pts" style="color:${h.r === 1 ? 'var(--em)' : h.r === 0 ? 'var(--red)' : 'var(--mute)'}">${h.me}:${h.os}</span></div>`).join('') || '<div class="li small mute">Brak rozegranych pojedynków.</div>'}</div>`;
-const catSeg = () => `<div class="seg">${[['all', 'Wszystkie działy']].concat(Object.entries(CATS)).map(([k, l]) => `<button data-cat="${k}" class="${S.cat === k ? 'on' : ''}" aria-pressed="${S.cat === k}">${esc(l)}</button>`).join('')}</div>`;
-V.botmenu = () => `<h1>Trening z Botem</h1><p class="mute">Pojedynek ${DUEL_N} pytań z przeciwnikiem AI. Nie zmienia rankingu ELO.</p>
-<h2>Poziom trudności</h2><div class="lst">${Object.entries(DIFF).map(([k, d]) => `<button class="li" data-diff="${k}" style="${S.diff === k ? 'border:2px solid var(--em)' : ''}"><div class="sp"><div class="b">${d.n}</div><div class="small mute">Skuteczność ok. ${Math.round(d.acc[0] * 100)}–${Math.round(d.acc[1] * 100)}%, odpowiedź w ${d.d[0] / 1000}–${d.d[1] / 1000} s</div></div>${S.diff === k ? '<b style="color:var(--em)">✓</b>' : ''}</button>`).join('')}</div>
-<h2>Dział</h2>${catSeg()}
-<button class="btn em" style="margin-top:16px" data-act="bot">Rozpocznij trening</button>`;
-V.rank = () => { const tab = S.rtab || 'global'; return `<h1>Ranking</h1><div class="tabs" style="margin-top:12px" role="tablist"><button role="tab" data-rtab="global" class="${tab === 'global' ? 'on' : ''}">Ranking Globalny</button><button role="tab" data-rtab="weekly" class="${tab === 'weekly' ? 'on' : ''}">Liga Tygodniowa</button></div>
-<div class="row" style="margin-top:10px;gap:8px"><select class="txt" id="fcity" aria-label="Miasto"><option value="">Wszystkie miasta</option>${CITIES.map(c => `<option ${S.fcity === c ? 'selected' : ''}>${c}</option>`).join('')}</select><select class="txt" id="funi" aria-label="Uczelnia"><option value="">Wszystkie uczelnie</option>${UNIS.map(c => `<option ${S.funi === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
-${tab === 'weekly' ? `<p class="small mute" style="margin:10px 0 0">Liga kończy się w niedzielę ${weekEnds()} (czasu polskiego). Twoje punkty w tym tygodniu: <b>${S.weekKey === weekKey() ? S.weekPts | 0 : 0}</b>.</p>` : ''}
-<ol class="lst" id="lb" style="margin-top:12px"><li class="li mute">${ready() ? 'Wczytywanie…' : 'Ranking wymaga połączenia z internetem.'}</li></ol>
-<p class="note">Ranking Globalny: ELO z pojedynków z ludźmi i przeciwnikami AI w trybie losowym. Liga Tygodniowa: punkty ze wszystkich pojedynków w bieżącym tygodniu.</p>`; };
-function loadLB() { if (!ready()) return; const tab = S.rtab || 'global'; const ref = tab === 'global' ? db.ref('users').orderByChild('rating').limitToLast(200) : db.ref('weekly/' + weekKey()).orderByChild('pts').limitToLast(200);
-  ref.once('value').then(s => { const a = []; s.forEach(c => { const v = c.val(); if (v && v.name) a.push({id:c.key, n:v.name, v:tab === 'global' ? v.rating | 0 : v.pts | 0, city:v.city || '', uni:v.uni || '', r:v.rating | 0}); });
-    let b = a.sort((x, y) => y.v - x.v); if (S.fcity) b = b.filter(x => x.city === S.fcity); if (S.funi) b = b.filter(x => x.uni === S.funi);
-    const el = $('#lb'); if (!el || view !== 'rank') return;
-    el.innerHTML = b.slice(0, 100).map((x, i) => `<li class="li ${x.id === uid ? 'me' : ''}"><span class="rk">${i + 1}</span>${av(x.n, 'sm')}<div class="sp"><div class="b">${esc(x.n)}${x.id === uid ? ' (Ty)' : ''}</div><div class="small mute">${esc([tab === 'global' ? rankOf(x.v) : rankOf(x.r), x.city, x.uni].filter(Boolean).join(' · '))}</div></div><span class="pts">${x.v}${tab === 'global' ? '' : ' pkt'}</span></li>`).join('') || '<li class="li mute">Brak graczy w tym widoku.</li>'; }).catch(() => { const el = $('#lb'); if (el) el.innerHTML = '<li class="li mute">Nie udało się wczytać rankingu.</li>'; }); }
-V.profile = () => { const u = authUser; const g = u && !u.isAnonymous; return `<h1>Profil</h1>
-<div class="card" style="margin-top:12px"><div class="row">${av(S.name, 'lg')}<div><div class="xb" style="font-size:19px">${esc(S.name)}</div><div class="mute">${rankOf(S.rating)} · ELO ${S.rating} · ★ ${S.points}</div><div class="small mute">${g ? 'Konto Google: ' + esc(u.email || '') : 'Gość (konto anonimowe)'}</div></div></div>
-<div style="margin-top:14px">${g ? '<button class="btn ghost" data-act="signout">Wyloguj się</button>' : `<button class="gbtn" data-act="google"><svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.2-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.2-.1-2.4-.4-3.5z"/></svg>Zaloguj się przez Google</button><p class="small mute" style="margin:8px 0 0">Zachowasz ranking i postępy na innych urządzeniach.</p>`}</div></div>
-<h2>Dane w rankingu</h2><form id="pf" style="display:grid;gap:10px"><label class="small b" for="pn">Imię lub pseudonim</label><input class="txt" id="pn" maxlength="24" value="${esc(S.name)}" required>
-<label class="small b" for="pc">Miasto (opcjonalnie)</label><select class="txt" id="pc"><option value="">—</option>${CITIES.map(c => `<option ${S.city === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
-<label class="small b" for="pu">Uczelnia (opcjonalnie)</label><select class="txt" id="pu"><option value="">—</option>${UNIS.map(c => `<option ${S.uni === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
-<button class="btn">Zapisz</button></form>
-<h2>Wygląd</h2><div class="seg">${[['auto', 'Systemowy'], ['light', 'Jasny'], ['dark', 'Ciemny']].map(([k, l]) => `<button data-th="${k}" class="${S.theme === k ? 'on' : ''}" aria-pressed="${S.theme === k}">${l}</button>`).join('')}</div>
-<h2>O aplikacji</h2><div class="card small"><p style="margin-top:0">Aplikant Polska wykorzystuje oficjalne zestawy pytań testowych z egzaminów wstępnych na aplikację adwokacką i radcowską (28.09.2024, 27.09.2025, 26.09.2026) wraz z wykazami prawidłowych odpowiedzi ogłoszonymi przez Ministra Sprawiedliwości.</p><p>Podstawy prawne sprawdzono pod kątem zmian w Dzienniku Ustaw do 29.11.2026 r. Pytania, na które zmiana przepisów wpłynęła, zostały wyłączone z gry.</p><p style="margin-bottom:0" class="mute">Aplikacja nie jest oficjalnym produktem Ministerstwa Sprawiedliwości i nie stanowi porady prawnej. Autor: Zafarbek Ergashov.</p></div>`; };
-V.onb = () => `<div class="center"><div class="logo"><img src="icon-192.png" alt=""></div><h1>Aplikant Polska</h1><p class="mute" style="max-width:340px">Pojedynki 1v1, trening z botem i egzamin próbny na podstawie oficjalnych testów na aplikację adwokacką i radcowską.</p>
-<form id="onbf" style="width:100%;max-width:340px;display:grid;gap:10px;text-align:left"><label class="b" for="nm">Jak masz na imię?</label><input class="txt" id="nm" maxlength="24" placeholder="np. Kamila" autocomplete="given-name" required><button class="btn em">Graj jako gość</button></form>
-<button class="gbtn" style="max-width:340px" data-act="google">Kontynuuj z Google</button></div>`;
-/* ---------- silnik rozgrywki ---------- */
+const tb = (title, opts = {}) => `<div class="tb"><button class="ib" data-act="${opts.close ? 'close' : 'back'}" aria-label="${opts.close ? 'Zamknij' : 'Wstecz'}">${ic(opts.close ? 'close' : 'back', 24)}</button><h1>${esc(title)}</h1>${opts.right || ''}</div>`;
+const hdr = (t, s) => `<header class="hdr"><h1>${esc(t)}</h1>${s ? `<p>${esc(s)}</p>` : ''}</header>`;
+const li = (act, icon, t, s, extra = '') => `<button class="li" ${act}><span class="ibg">${ic(icon, 22)}</span><span class="sp col"><span class="tt">${esc(t)}</span>${s ? `<span class="st">${esc(s)}</span>` : ''}</span>${extra || `<span class="chev">${ic('chev', 22)}</span>`}</button>`;
+/* ---------- logowanie ---------- */
+V.onb = () => `<div class="col" style="align-items:center;text-align:center;padding-top:72px;gap:14px"><div class="logo">${ic('gavel', 50)}</div><h1 class="serif" style="font-size:34px;margin:14px 0 0;color:var(--ink2)">Aplikant Polska</h1><p style="margin:0 24px;font-size:15px;color:var(--ink2);opacity:.85">Przygotowanie do egzaminu wstępnego<br>na aplikację adwokacką i radcowską</p></div>
+<form class="card" id="onbf" style="margin-top:44px;display:grid;gap:14px"><label class="med" for="nm" style="color:var(--ink)">Jak mamy się do Ciebie zwracać?</label><input class="txt" id="nm" maxlength="24" placeholder="Twoje imię" autocomplete="given-name" value="${esc(S.name)}" required><button class="btn">Rozpocznij</button><div class="small mute" style="text-align:center">lub</div><button type="button" class="btn out" data-act="google">${ic('google', 20)}Kontynuuj z kontem Google</button></form>
+<p class="note" style="margin-top:20px">Aplikacja nie jest oficjalnym produktem Ministerstwa Sprawiedliwości. Pytania pochodzą z publicznie udostępnionych zestawów egzaminacyjnych.</p>`;
+/* ---------- start ---------- */
+const BANNERS = [
+ {tag:'Online', icon:'gavel', t:'Pojedynek 1 na 1', d:`Kto wie więcej? ${DUEL_N} pytań, ${SEC} sekund na odpowiedź. Szybsza odpowiedź daje więcej punktów.`, b:'Graj', go:'duel'},
+ {tag:'Offline', icon:'doc', t:'Egzamin próbny', d:`${EXN} pytań, ${EXMIN} minut, próg ${PASS} pkt. Pełna symulacja egzaminu wstępnego.`, b:'Rozpocznij', go:'exam'},
+ {tag:'Nauka', icon:'bolt', t:'Szybki trening', d:'10 pytań z podstawą prawną i wyjaśnieniem po każdej odpowiedzi.', b:'Ćwicz', act:'train'}];
+const statsCard = () => `<div class="card" style="padding:18px 8px"><div class="stats"><div><b>${S.games}</b><span>Pojedynki</span></div><div><b>${S.wins}</b><span>Wygrane</span></div><div><b>${S.answered ? Math.round(100 * S.correct / S.answered) : 0}%</b><span>Skuteczność</span></div></div></div>`;
+function passaCard() { const names = ['Pn','Wt','Śr','Cz','Pt','So','Nd']; const t = warsawDate(); const d0 = new Date(weekKey() + 'T12:00:00Z'); const set = new Set(S.days || []);
+  return `<div class="card stack"><div class="row"><span class="t16">Passa</span><span class="sp"></span><span class="row" style="gap:4px;color:var(--or);font-size:14px;font-weight:500">${ic('flame', 18)}${S.streak} ${plural(S.streak, 'dzień', 'dni', 'dni')} z rzędu</span></div><div class="week">${names.map((n, i) => { const d = new Date(d0); d.setUTCDate(d.getUTCDate() + i); const k = d.toISOString().slice(0, 10); const on = set.has(k); return `<div class="${on ? 'on' : ''} ${k === t ? 'now' : ''}"><i>${on ? ic('check', 18) : ''}</i>${n}</div>`; }).join('')}</div></div>`; }
+function podium(list, unit) { const p = [list[1], list[0], list[2]]; const cls = ['', 'g', 'br'], lab = ['II', 'I', 'III'], pos = [2, 1, 3];
+  return `<div class="podium">${p.map((x, i) => `<div>${i === 1 ? `<span style="color:var(--gold);margin-bottom:6px">${ic('trophy', 26)}</span>` : ''}<div class="pav ${cls[i]}">${x ? esc(ini(x.n)) : '–'}<em>${pos[i]}</em></div><span class="pn">${x ? esc(short(x.n)) : '—'}</span><span class="pv">${x ? num(x.v) + ' ' + unit : '&nbsp;'}</span><div class="step ${cls[i]}"><b>${lab[i]}</b><span>MIEJSCE</span></div></div>`).join('')}</div>`; }
+function myPos(tab = 'all') { const c = LB[tab]; if (!c || !uid) return 0; const i = c.list.findIndex(x => x.id === uid); return i >= 0 ? i + 1 : 0; }
+V.home = () => { const c = LB.all; const mc = Object.keys(S.mist).filter(id => QBY[id] && QBY[id].status !== 'outdated').length; const pos = myPos();
+  return `${hdr('Aplikant Polska', 'Egzamin wstępny na aplikacje prawnicze 2027')}<div class="abar"><button class="ib" data-go="search" aria-label="Szukaj pytań">${ic('search', 24)}</button><button class="ib" data-act="more" aria-label="Więcej opcji">${ic('more', 24)}</button></div>
+<div class="stack" style="padding-bottom:16px"><div class="carousel" id="car">${BANNERS.map(b => `<section class="banner"><div class="row" style="width:100%"><span class="tag">${b.tag}</span><span class="sp"></span>${ic(b.icon, 28)}</div><h2>${b.t}</h2><p>${b.d}</p><button class="btn sky" ${b.go ? `data-go="${b.go}"` : `data-act="${b.act}"`}>${b.b}</button></section>`).join('')}</div><div class="dots" id="dots" aria-hidden="true">${BANNERS.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div>
+${statsCard()}${passaCard()}
+<div class="sh"><span>Najlepsi w rankingu</span><button data-go="rank">Pełny ranking ›</button></div>
+<div class="card" style="padding:0;overflow:hidden">${c && c.list.length ? podium(c.list, 'ELO') : `<p class="note" style="padding:24px 12px">${ready() ? (c && c.err ? 'Nie udało się wczytać rankingu.' : c ? 'Ranking jest jeszcze pusty – zagraj pierwszy pojedynek!' : 'Wczytywanie rankingu…') : 'Ranking jest dostępny po połączeniu z internetem.'}</p>`}</div>
+<div class="sh"><span>Nauka i postępy</span></div>
+<div class="grid2"><button class="tile" data-go="badges"><span class="ibg">${ic('medal', 22)}</span><span class="col"><span class="t16">Odznaki</span><span class="small mute">${badgeCount()} z ${BADGES.length} zdobytych</span></span></button><button class="tile" data-go="branches"><span class="ibg">${ic('cat', 22)}</span><span class="col"><span class="t16">Działy prawa</span><span class="small mute">${S.branch === 'all' ? 'Wszystkie · ' + playable().length + ' pytań' : esc(BR[S.branch]) + ' · ' + (BRN[S.branch] || 0)}</span></span></button>
+<button class="tile" data-go="mistakes"><span class="ibg">${ic('history', 22)}</span><span class="col"><span class="t16">Moje błędy</span><span class="small mute">${pyt(mc)}</span></span></button><button class="tile" data-go="rank"><span class="ibg">${ic('trophy', 22)}</span><span class="col"><span class="t16">Ranking</span><span class="small mute">${pos ? 'Twoja pozycja: ' + pos : 'ELO ' + num(S.rating)}</span></span></button></div>
+<div><button class="link" data-go="source">Źródło pytań i zastrzeżenia</button></div></div>`; };
+/* ---------- pojedynek ---------- */
+let SEARCH = null;
+const scopeCard = () => { const n = pool().length; return `<div class="card"><h2 class="ctitle">Zakres pytań</h2><div class="lbl">Rok egzaminu</div><div class="seg soft" role="group" aria-label="Rok egzaminu">${[['all','Wszystkie']].concat(YEARS.map(y => [String(y), String(y)])).map(([k, l]) => `<button data-year="${k}" class="${String(S.year) === k ? 'on' : ''}" aria-pressed="${String(S.year) === k}">${l}</button>`).join('')}</div>
+<div class="lbl">Dział prawa</div><div class="chips">${[['all','Wszystkie działy']].concat((BR_TOP.includes(S.branch) || S.branch === 'all' ? BR_TOP : BR_TOP.slice(0, 5).concat(S.branch)).map(k => [k, BR[k]])).map(([k, l]) => `<button class="chip ${S.branch === k ? 'on' : ''}" data-br="${k}" aria-pressed="${S.branch === k}">${esc(l)}</button>`).join('')}<button class="chip" data-go="branches">Więcej…</button></div>
+<p class="small mute" style="margin:14px 0 0">Wybrano ${n < DUEL_N ? n + ' pytań – za mało do pojedynku, zostaną użyte wszystkie działy' : n + ' pytań'}. Jeśli w ciągu 10 sekund nie znajdzie się przeciwnik, gra rozpocznie się z przeciwnikiem AI.</p></div>`; };
+V.duel = () => { const s = SEARCH; return `${hdr('Pojedynek', 'Rywalizacja z innymi kandydatami')}<div class="abar"><button class="ib" data-go="source" aria-label="Informacje">${ic('info', 24)}</button></div>
+<div class="stack" style="padding-bottom:16px"><section class="vs"><div class="vsrow"><div class="vsp"><span class="av">${esc(ini(S.name))}</span><b>${esc(S.name)}</b><span>ELO ${num(S.rating)}</span></div><span class="vsx">VS</span><div class="vsp"><span class="av w ${s ? 'pulse' : ''}">?</span><b>Przeciwnik</b><span id="srch">${s ? 'szukamy…' : 'losowy'}</span></div></div>
+<h2>Kto wie więcej?</h2><p>${DUEL_N} pytań · ${SEC} s · szybsza odpowiedź = więcej punktów</p><button class="btn skyw" data-act="${s ? 'cancel' : 'find'}">${s ? 'Anuluj' : 'Szukaj przeciwnika'}</button></section>
+<div class="list">${li('data-act="find"', 'globe', 'Losowy przeciwnik', 'Gra online z inną osobą')}${li('data-act="invite"', 'padd', 'Zaproś znajomego', 'Wyślij kod lub link')}${li('data-go="bot"', 'bot', 'Trening z botem', 'Początkujący · Aplikant · Mecenas')}</div>
+${scopeCard()}</div>`; };
+/* ---------- silnik gry ---------- */
 let G = null, timers = [];
 const clearTimers = () => { timers.forEach(t => { clearTimeout(t); clearInterval(t); }); timers = []; };
-const ptsFor = (ok, ms, lim) => ok ? 100 + (lim ? Math.max(0, Math.floor((lim * 1000 - ms) / 200)) : 50) : 0;
-const maxPts = n => n * 200;
-function hudV() { const d = G.mode !== 'practice'; const mx = maxPts(G.qs.length);
-  return `<div class="hud"><div class="pl">${av(S.name, 'sm')}<span class="nm">Ty</span><span class="sc" id="ms">${G.me}</span><div class="bar"><i id="mbar" style="width:${100 * G.me / mx}%"></i></div></div>
-<div class="ring" role="timer" aria-label="Pozostały czas">${G.sec ? `<svg viewBox="0 0 72 72"><circle cx="36" cy="36" r="30" stroke="var(--line)" stroke-width="7" fill="none"/><circle id="arc" cx="36" cy="36" r="30" stroke="var(--em)" stroke-width="7" fill="none" stroke-linecap="round" stroke-dasharray="188.5" stroke-dashoffset="0"/></svg><span id="sec">${G.sec}</span>` : `<span style="font-size:15px">${G.i + 1}/${G.qs.length}</span>`}</div>
-${d ? `<div class="pl r">${av(G.op.n, 'sm', G.op.ai)}<span class="nm">${esc(G.op.n)}${G.op.ai ? ' · AI' : ''}</span><span class="sc" id="os">${G.os}</span><div class="bar"><i id="obar" style="width:${100 * G.os / mx}%"></i></div></div>` : `<div class="pl r"><span class="nm">${esc(G.title || 'Trening')}</span><span class="sc">${G.i + 1}/${G.qs.length}</span></div>`}</div>`; }
-V.match = () => { if (G.mode === 'online' && M && M.shown === -1) return `<div class="center"><h1>Przeciwnik znaleziony!</h1>${vsBlock()}<p class="mute">Start za <b id="cd">3</b> s</p></div>`;
-  const q = G.qs[G.i];
-  return `${hudV()}<div class="dots" aria-label="Pytanie ${G.i + 1} z ${G.qs.length}">${G.qs.map((_, k) => `<i class="${k < G.i ? (G.res[k] && G.res[k].ok ? 'ok' : 'no') : k === G.i ? 'cur' : ''}"></i>`).join('')}</div>
-<div class="card"><div class="row" style="flex-wrap:wrap;gap:6px"><span class="tag">${esc(CATS[q.category])}</span><span class="tag">Egzamin ${q.year}, pyt. ${q.n}</span></div>
-<p class="qtext" id="qt">${esc(q.question)}</p>
-<div class="opts" role="group" aria-labelledby="qt">${['A', 'B', 'C'].map(k => `<button class="opt" data-k="${k}"><span class="k">${k}</span><span>${esc(q.options[k])}</span></button>`).join('')}</div>
-<div class="status" id="st" aria-live="polite"></div><div id="after" aria-live="polite"></div></div>
-<button class="btn ghost" style="margin-top:12px" data-act="quit">${G.mode === 'practice' ? 'Zakończ trening' : 'Poddaj pojedynek'}</button>`; };
-const vsBlock = () => `<div class="hud" style="width:100%;max-width:360px;margin:10px auto"><div class="pl" style="align-items:center">${av(S.name, 'lg')}<span class="nm">${esc(S.name)}</span><span class="small mute">${rankOf(S.rating)} · ${S.rating}</span></div><div class="xb" style="text-align:center;font-size:22px">VS</div><div class="pl" style="align-items:center">${av(G.op.n, 'lg', G.op.ai)}<span class="nm">${esc(G.op.n)}</span><span class="small mute">${G.op.ai ? 'Przeciwnik AI' : rankOf(G.op.r) + ' · ' + G.op.r}</span></div></div>`;
-function updHud() { const mx = maxPts(G.qs.length); const a = $('#ms'), b = $('#os'), c = $('#mbar'), d = $('#obar'); if (a) a.textContent = G.me; if (b) b.textContent = G.os; if (c) c.style.width = 100 * G.me / mx + '%'; if (d) d.style.width = 100 * G.os / mx + '%'; }
-function setTimer(el, lim) { const C = 188.5; const s = $('#sec'), a = $('#arc'); if (!s) return; s.textContent = Math.max(0, Math.ceil((lim - el) / 1000)); a.style.strokeDashoffset = C * Math.min(1, el / lim); a.style.stroke = lim - el <= 5000 ? 'var(--red)' : 'var(--em)'; }
-function markReveal(q, picked, opPick, ok, pts, opOk, opPts, nextLabel) {
-  document.querySelectorAll('.opt').forEach(b => { b.disabled = true; const k = b.dataset.k; if (k === q.correctAnswer) b.classList.add('ok'); else if (k === picked) b.classList.add('no'); });
-  if (opPick && opPick !== '-') { const ob = document.querySelector(`.opt[data-k="${opPick}"]`); if (ob && !ob.querySelector('.opb')) ob.insertAdjacentHTML('beforeend', `<span class="opb">${esc(G.op.n.split(' ')[0])}</span>`); }
-  updHud(); const st = $('#st'); if (st) st.textContent = '';
-  const msg = picked === '-' ? 'Koniec czasu.' : ok ? `Dobrze! +${pts}` : 'Źle.';
-  $('#after').innerHTML = `<div class="fb"><b style="color:${ok ? 'var(--em)' : 'var(--red)'}">${msg}</b> Prawidłowa odpowiedź: <b>${q.correctAnswer}</b>.${G.mode !== 'practice' ? `<br><span class="small mute">${esc(G.op.n.split(' ')[0])}: ${opOk == null ? 'brak odpowiedzi' : opOk ? 'dobrze, +' + opPts : 'źle'}</span>` : ''}<div class="basis"><b>Podstawa prawna:</b> ${esc(q.legalBasis)}<br><span class="mute">${esc(ex(q))}</span></div></div>${nextLabel ? `<button class="btn" style="margin-top:12px" data-act="next">${nextLabel}</button>` : ''}`;
-  say(msg + ' Prawidłowa odpowiedź ' + q.correctAnswer + '.'); }
-/* --- tryb AI / trening --- */
-function makeAI(prof, label) { const n = PL_NAMES[Math.random() * PL_NAMES.length | 0]; return {n, ai:true, r:Math.max(800, S.rating + Math.round(rnd(-80, 80))), acc:rnd(prof.acc[0], prof.acc[1]), d:prof.d, label}; }
-function startLocal(mode, qs, op, opts = {}) { G = Object.assign({mode, qs, i:0, me:0, os:0, res:[], op, sec:SEC}, opts); go('match'); localQ(); }
-function localQ() { const q = G.qs[G.i]; G.picked = null; G.locked = false; G.t0 = Date.now(); G.opDone = G.mode === 'practice'; G.opPick = null;
-  const lim = G.sec * 1000;
-  if (G.mode !== 'practice') { G.opT = rnd(G.op.d[0], Math.min(G.op.d[1], lim - 300)); G.opPick = Math.random() < G.op.acc ? q.correctAnswer : shuffle(['A', 'B', 'C'].filter(x => x !== q.correctAnswer))[0];
-    timers.push(setTimeout(() => { G.opDone = true; const st = $('#st'); if (G.picked === null && st) st.textContent = `${G.op.n.split(' ')[0]} już odpowiedział(a).`; if (G.picked !== null) localReveal(); }, G.opT)); }
-  if (lim) timers.push(setInterval(() => { const el = Date.now() - G.t0; if (G.locked) return; setTimer(el, lim); if (el >= lim && G.picked === null) { G.picked = '-'; G.pickT = lim; if (G.mode !== 'practice' && !G.opDone) { G.opDone = true; } localReveal(); } }, 200)); }
-function localPick(k) { if (G.picked !== null || G.locked) return; G.picked = k; G.pickT = Date.now() - G.t0; document.querySelector(`.opt[data-k="${k}"]`).classList.add('pick'); if (G.opDone) localReveal(); else $('#st').textContent = 'Odpowiedź zapisana. Czekamy na przeciwnika…'; }
-function localReveal() { if (G.locked) return; G.locked = true; clearTimers(); const q = G.qs[G.i]; const ok = G.picked === q.correctAnswer;
-  const pts = ptsFor(ok, G.pickT, G.sec); G.me += pts; track(q, ok); let opOk = null, opPts = 0;
-  if (G.mode !== 'practice') { opOk = G.opPick === q.correctAnswer; opPts = ptsFor(opOk, G.opT, G.sec); G.os += opPts; }
-  G.res.push({ok, q, p:G.picked, pts}); save();
-  markReveal(q, G.picked, G.mode !== 'practice' ? G.opPick : null, ok, pts, opOk, opPts, G.i + 1 < G.qs.length ? 'Następne pytanie' : 'Zobacz wynik');
-  if (G.mode !== 'practice') timers.push(setTimeout(localNext, ok ? 3500 : 6000)); }
-function localNext() { clearTimers(); G.i++; if (G.i >= G.qs.length) return finish(); render(); localQ(); }
-const pickQs = (n, cat) => shuffle(playable().filter(q => !cat || cat === 'all' || q.category === cat)).slice(0, n);
-function startBot() { const qs = pickQs(DUEL_N, S.cat); if (qs.length < DUEL_N) { toast('Za mało pytań w tym dziale'); return; } startLocal('bot', qs, makeAI(DIFF[S.diff], DIFF[S.diff].n), {title:'Trening z Botem'}); }
-function startPractice(qs, title, sec) { if (!qs.length) { toast('Brak pytań'); return; } startLocal('practice', qs, null, {title, sec:sec || 0}); }
-/* --- online: kojarzenie, zaproszenia --- */
-let M = null, mRef = null, lobbyIv = null, pendRef = null, waitCode = null, fallbackT = null;
-function needOnline() { if (!db) { toast('Tryb online jest niedostępny'); return false; } if (!ready()) { toast('Brak połączenia z internetem'); return false; } if (!S.name) { go('onb'); return false; } return true; }
+const ptsFor = (ok, ms, lim) => ok ? (lim ? 50 + Math.round(50 * Math.max(0, lim * 1000 - ms) / (lim * 1000)) : 100) : 0;
+const hasOp = () => !!(G && G.mode !== 'train');
+function makeAI(prof, label) { return {n:PL_NAMES[Math.random() * PL_NAMES.length | 0], ai:true, r:Math.max(800, S.rating + Math.round(rnd(-80, 80))), acc:rnd(prof.acc[0], prof.acc[1]), t:prof.t, label}; }
+const ring = sec => `<div class="ring" role="timer" aria-label="Pozostały czas"><svg viewBox="0 0 52 52" width="52" height="52"><circle cx="26" cy="26" r="23" stroke="rgba(255,255,255,.2)" stroke-width="3" fill="none"/><circle id="arc" cx="26" cy="26" r="23" stroke="#6CABDD" stroke-width="3" fill="none" stroke-linecap="round" stroke-dasharray="144.5" stroke-dashoffset="0"/></svg><span id="sec">${String(sec).padStart(2, '0')}</span></div>`;
+V.match = () => { if (G.mode === 'online' && M && M.shown === -1) return `${tb('Pojedynek', {close:true})}<div class="center"><section class="vs" style="width:100%"><div class="vsrow"><div class="vsp"><span class="av">${esc(ini(S.name))}</span><b>${esc(S.name)}</b><span>ELO ${num(S.rating)}</span></div><span class="vsx">VS</span><div class="vsp"><span class="av w">${esc(ini(G.op.n))}</span><b>${esc(G.op.n)}</b><span>ELO ${num(G.op.r)}</span></div></div><h2>Przeciwnik znaleziony!</h2><p>Start za <b id="cd">3</b> s</p></section></div>`;
+  const q = G.qs[G.i], tr = G.mode === 'train';
+  return `${tb(tr ? G.title : `Pytanie ${G.i + 1} z ${G.qs.length}`, {close:true, right:tr ? `<span class="r">${G.i + 1} / ${G.qs.length}</span>` : ''})}
+${tr ? `<div class="ptrack" style="margin:0 8px 12px"><i style="width:${100 * G.i / G.qs.length}%"></i></div>` : `<section class="hud" aria-label="Wynik"><div class="hudrow"><div class="hp"><span class="av sm">${esc(ini(S.name))}</span><div class="col"><span class="nm">Ty</span><span class="sc" id="ms">${G.me}</span></div></div>${G.sec ? ring(G.sec) : `<span class="vsx" style="font-size:16px">${G.i + 1}/${G.qs.length}</span>`}<div class="hp r"><span class="av sm w">${G.op.ai ? 'AI' : esc(ini(G.op.n))}</span><div class="col"><span class="nm">${G.op.ai ? 'Przeciwnik AI' : esc(short(G.op.n))}</span><span class="sc" id="os">${G.os}</span></div></div></div><div class="track"><i style="width:${100 * (G.i + 1) / G.qs.length}%"></i></div></section>`}
+<div class="qcard" style="margin-top:12px"><span class="qtag">${esc(BR[q.branch])}</span><p class="qtext" id="qt">${esc(q.question)}</p><div class="opts" role="group" aria-labelledby="qt">${['A','B','C'].map(k => `<button class="opt" data-k="${k}"><span class="k">${k}</span><span class="tx">${esc(q.options[k])}</span><span class="mk"></span></button>`).join('')}</div></div>
+<div id="after" style="margin-top:12px" aria-live="polite"></div><p class="note" id="st" aria-live="polite"></p>`; };
+function updHud() { const a = $('#ms'), b = $('#os'); if (a) a.textContent = G.me; if (b) b.textContent = G.os; }
+function setTimer(el, lim) { const C = 144.5; const s = $('#sec'), a = $('#arc'); if (!s || !a) return; s.textContent = String(Math.max(0, Math.ceil((lim - el) / 1000))).padStart(2, '0'); a.style.strokeDashoffset = C * Math.min(1, el / lim); a.style.stroke = lim - el <= 5000 ? '#E86A6A' : '#6CABDD'; }
+function markReveal(q, picked, opPick, pts) {
+  document.querySelectorAll('.opt').forEach(b => { b.disabled = true; b.classList.remove('pick'); const k = b.dataset.k; if (k === q.correctAnswer) { b.classList.add('ok'); b.querySelector('.mk').innerHTML = ic('check', 22); } else if (k === picked) { b.classList.add('no'); b.querySelector('.mk').innerHTML = ic('close', 22); } });
+  if (opPick && opPick !== '-' && hasOp()) { const ob = document.querySelector(`.opt[data-k="${opPick}"]`); if (ob && !ob.querySelector('.opb')) ob.insertAdjacentHTML('beforeend', `<span class="opb">${G.op.ai ? 'AI' : esc(short(G.op.n))}</span>`); }
+  updHud(); const ok = picked === q.correctAnswer;
+  const msg = picked === '-' ? `Koniec czasu · poprawna odpowiedź: ${q.correctAnswer}` : ok ? `Poprawna odpowiedź${G.mode === 'train' ? '' : ' · +' + pts + ' pkt'}` : `Błędna odpowiedź · poprawna: ${q.correctAnswer}`;
+  let h = `<div class="fbpill ${ok ? 'ok' : 'no'}">${ic(ok ? 'check' : 'close', 20)}${msg}</div>`;
+  if (G.mode === 'train') h += `<div class="basis" style="margin-top:12px"><div class="hd">${ic('book', 18)}Podstawa prawna</div><h3>${esc(q.legalBasis)}</h3><p>${esc(q.explanation)}</p></div><button class="btn" style="margin-top:12px" data-act="next">${G.i + 1 < G.qs.length ? 'Następne pytanie' : 'Zakończ trening'}</button>`;
+  $('#after').innerHTML = h; say(msg); }
+/* lokalnie: bot, przeciwnik AI, trening */
+function startLocal(mode, qs, op, opts = {}) { clearTimers(); G = Object.assign({mode, qs, i:0, me:0, os:0, res:[], op, sec:SEC}, opts); go('match'); localQ(); }
+function localQ() { const q = G.qs[G.i]; G.picked = null; G.locked = false; G.t0 = Date.now(); G.opDone = !hasOp(); G.opPick = null; const lim = G.sec * 1000;
+  if (hasOp()) { const base = lim || 20000; G.opT = Math.max(1200, Math.min(base - 400, base * rnd(G.op.t[0], G.op.t[1]))); G.opPick = Math.random() < G.op.acc ? q.correctAnswer : shuffle(['A','B','C'].filter(x => x !== q.correctAnswer))[0];
+    timers.push(setTimeout(() => { G.opDone = true; const st = $('#st'); if (G.picked === null && st) st.textContent = 'Przeciwnik już odpowiedział.'; if (G.picked !== null) localReveal(); }, G.opT)); }
+  if (lim) timers.push(setInterval(() => { const el = Date.now() - G.t0; if (G.locked) return; setTimer(el, lim); if (el >= lim && G.picked === null) { G.picked = '-'; G.pickT = lim; G.opDone = true; localReveal(); } }, 200)); }
+function localPick(k) { if (G.picked !== null || G.locked) return; G.picked = k; G.pickT = Date.now() - G.t0; const b = document.querySelector(`.opt[data-k="${k}"]`); if (b) b.classList.add('pick'); if (G.opDone) localReveal(); else $('#st').textContent = 'Odpowiedź zapisana. Czekamy na przeciwnika…'; }
+function localReveal() { if (G.locked) return; G.locked = true; clearTimers(); const q = G.qs[G.i]; const ok = track(q, G.picked, G.mode === 'train' ? 'train' : G.mode === 'bot' ? 'bot' : 'duel');
+  const pts = ptsFor(ok, G.pickT, G.sec); G.me += pts; if (ok && G.sec && G.mode !== 'train' && (!S.fast || G.pickT < S.fast)) S.fast = G.pickT;
+  if (hasOp()) { const opOk = G.opPick === q.correctAnswer; G.os += ptsFor(opOk, G.opT, G.sec); }
+  G.res.push({ok, q, p:G.picked, pts, ms:G.pickT}); save(); markReveal(q, G.picked, hasOp() ? G.opPick : null, pts);
+  if (hasOp()) { const st = $('#st'); if (st) st.textContent = G.i + 1 < G.qs.length ? 'Przeciwnik odpowiedział. Następne pytanie za 3 s.' : 'Koniec pojedynku. Wynik za chwilę…'; timers.push(setTimeout(localNext, 3200)); } }
+function localNext() { clearTimers(); G.i++; if (G.i >= G.qs.length) return finish(); render(); window.scrollTo(0, 0); localQ(); }
+function startBot() { const b = S.bot; startLocal('bot', pickQs(b.n), makeAI(DIFF[b.diff], DIFF[b.diff].n), {sec:b.sec, diff:b.diff}); }
+function startTrain(qs, title) { qs = qs || pickQs(10); if (!qs.length) { toast('Brak pytań'); return; } startLocal('train', qs, null, {title:title || 'Szybki trening', sec:0}); }
+/* online: kojarzenie */
+let M = null, mRef = null, lobbyIv = null, pendRef = null, waitCode = null, fallbackT = null, srchIv = null;
 function listenPending() { pendRef = db.ref('pending/' + uid); pendRef.on('value', s => { const id = s.val(); if (id) { pendRef.remove(); stopWaiting(); openMatch(id); } }); }
-function stopWaiting() { if (lobbyIv) { clearInterval(lobbyIv); lobbyIv = null; } if (fallbackT) { clearTimeout(fallbackT); fallbackT = null; } if (pendRef) { pendRef.off(); pendRef = null; } }
+function stopWaiting() { if (lobbyIv) { clearInterval(lobbyIv); lobbyIv = null; } if (fallbackT) { clearTimeout(fallbackT); fallbackT = null; } if (srchIv) { clearInterval(srchIv); srchIv = null; } if (pendRef) { pendRef.off(); pendRef = null; } SEARCH = null; }
 const meInfo = () => ({name:S.name.slice(0, 24), rating:S.rating});
-function createMatch(other) { const ref = db.ref('matches').push(); const qs = pickQs(DUEL_N).map(q => q.id); const p = {}; p[uid] = meInfo(); p[other.uid] = {name:other.name, rating:other.rating | 0};
+function createMatch(other, qids) { const ref = db.ref('matches').push(); const qs = qids || pickQs(DUEL_N).map(q => q.id); const p = {}; p[uid] = meInfo(); p[other.uid] = {name:other.name, rating:other.rating | 0};
   return ref.set({p, qs, s:{0:now() + 4000}, ts:firebase.database.ServerValue.TIMESTAMP}).then(() => db.ref('pending/' + other.uid).set(ref.key)).then(() => ref.key); }
-function findOnline() { if (!S.name) { go('onb'); return; } if (!db || !ready()) { toast('Brak połączenia – gramy z przeciwnikiem AI'); startShadow(); return; }
-  go('search'); let partner = null;
+function findOnline() { if (!S.name) { go('onb'); return; } if (SEARCH) return; if (!db || !ready()) { toast('Brak połączenia – gramy z przeciwnikiem AI'); startShadow(); return; }
+  if (view !== 'duel') go('duel'); SEARCH = {t0:Date.now()}; render(); let partner = null;
+  srchIv = setInterval(() => { const e = $('#srch'); if (e && SEARCH) e.textContent = 'szukamy… ' + Math.max(0, Math.ceil((WAIT_MS - (Date.now() - SEARCH.t0)) / 1000)) + ' s'; }, 500);
   db.ref('lobby').transaction(cur => { partner = null; if (cur && cur.uid !== uid && now() - (cur.ts || 0) < 20000) { partner = cur; return null; } return {uid, name:S.name.slice(0, 24), rating:S.rating, ts:now()}; }).then(r => {
-    if (!r.committed || view !== 'search') return;
-    if (partner) { createMatch(partner).then(openMatch).catch(() => { toast('Błąd połączenia'); go('duelmenu'); }); return; }
+    if (!r.committed || !SEARCH) return;
+    if (partner) { const p = partner; stopWaiting(); createMatch(p).then(openMatch).catch(() => { toast('Błąd połączenia'); render(); }); return; }
     listenPending(); lobbyIv = setInterval(() => db.ref('lobby').transaction(cur => cur && cur.uid === uid ? Object.assign(cur, {ts:now()}) : cur), 5000);
-    fallbackT = setTimeout(() => { let mine = false; db.ref('lobby').transaction(cur => { mine = !!(cur && cur.uid === uid); return mine ? null : cur; }).then(r2 => { if (r2.committed && mine && view === 'search') { stopWaiting(); startShadow(); } }).catch(() => { if (view === 'search') { stopWaiting(); startShadow(); } }); }, WAIT_MS);
-  }).catch(() => { toast('Błąd połączenia'); go('duelmenu'); }); }
-function startShadow() { const qs = pickQs(DUEL_N); startLocal('shadow', qs, makeAI(SHADOW, 'Przeciwnik AI')); }
-function cancelSearch() { stopWaiting(); clearTimers(); if (ready()) { db.ref('lobby').transaction(cur => cur && cur.uid === uid ? null : cur); if (waitCode) db.ref('rooms/' + waitCode).remove(); } waitCode = null; }
-V.search = () => `<div class="center"><div class="pulse">${av(S.name, 'lg')}</div><h1>Szukamy przeciwnika…</h1><p class="mute" style="max-width:330px">Jeśli w ciągu 10 sekund nikt nie dołączy, zagrasz z przeciwnikiem AI (będzie wyraźnie oznaczony).</p><button class="btn ghost" style="max-width:260px" data-act="cancel">Anuluj</button></div>`;
+    fallbackT = setTimeout(() => { let mine = false; db.ref('lobby').transaction(cur => { mine = !!(cur && cur.uid === uid); return mine ? null : cur; }).then(r2 => { if (r2.committed && mine && SEARCH) { stopWaiting(); startShadow(); } }).catch(() => { if (SEARCH) { stopWaiting(); startShadow(); } }); }, WAIT_MS);
+  }).catch(() => { stopWaiting(); toast('Błąd połączenia'); render(); }); }
+function startShadow() { startLocal('shadow', pickQs(DUEL_N), makeAI(SHADOW, 'Przeciwnik AI')); }
+function cancelSearch() { const wasS = !!SEARCH, code = waitCode; stopWaiting(); if (ready()) { if (wasS) db.ref('lobby').transaction(cur => cur && cur.uid === uid ? null : cur); if (code) db.ref('rooms/' + code).remove(); } waitCode = null; }
 const genCode = () => Array.from({length:6}, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.random() * 31 | 0]).join('');
-function invite() { if (!needOnline()) return; waitCode = genCode(); db.ref('rooms/' + waitCode).set({host:uid, name:S.name.slice(0, 24), rating:S.rating, ts:firebase.database.ServerValue.TIMESTAMP}).then(() => { listenPending(); go('wait'); }).catch(() => toast('Błąd połączenia')); }
+function invite() { if (!S.name) { go('onb'); return; } cancelSearch(); go('invite'); if (!ready()) return; const code = genCode(); const qids = pickQs(DUEL_N).map(q => q.id);
+  db.ref('rooms/' + code).set({host:uid, name:S.name.slice(0, 24), rating:S.rating, qs:qids, ts:firebase.database.ServerValue.TIMESTAMP}).then(() => { if (view !== 'invite') { db.ref('rooms/' + code).remove(); return; } waitCode = code; listenPending(); render(); }).catch(() => { toast('Błąd połączenia'); }); }
 const inviteLink = () => (window.WEB_URL || location.href.split('?')[0]) + '?d=' + waitCode;
-const inviteText = () => `${S.name} zaprasza Cię na pojedynek w aplikacji Aplikant Polska (6 pytań z egzaminu na aplikację). Dołącz: ${inviteLink()} lub wpisz kod ${waitCode}.`;
-V.wait = () => `<div class="center"><h1>Czekamy na znajomego</h1><p class="mute" style="max-width:330px">Wyślij link. Pojedynek zacznie się, gdy znajomy go otworzy lub wpisze kod.</p><div class="code" aria-label="Kod zaproszenia">${esc(waitCode)}</div><p class="small mute" style="word-break:break-all;margin:0">${esc(inviteLink())}</p>
-<div style="display:grid;gap:8px;width:100%;max-width:340px"><button class="btn em" data-act="share">Udostępnij link</button><button class="btn ghost" data-act="copy">Kopiuj link</button><button class="btn ghost" data-act="cancel">Anuluj</button></div></div>`;
-function share() { const t = inviteText(); const C = plug('Share'); if (C) C.share({title:'Aplikant Polska', text:t, dialogTitle:'Zaproś znajomego'}).catch(() => {}); else if (navigator.share) navigator.share({title:'Aplikant Polska', text:t}).catch(() => {}); else copy(); }
-function copy() { const t = inviteText(); (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('Skopiowano')).catch(() => toast('Kod: ' + waitCode)); }
-V.join = () => `<h1>Dołącz do pojedynku</h1><p class="mute">Wpisz 6-znakowy kod od znajomego.</p><form id="joinf" style="display:grid;gap:10px"><input class="txt" id="jc" maxlength="6" autocapitalize="characters" autocomplete="off" placeholder="np. K7M2QX" aria-label="Kod zaproszenia" style="text-transform:uppercase;letter-spacing:.15em;font-weight:800"><button class="btn em">Dołącz</button></form>`;
-function joinCode(code) { code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (code.length !== 6) { toast('Kod ma 6 znaków'); return; } if (!needOnline()) { S.pendingCode = code; save(); return; }
-  let host = null; db.ref('rooms/' + code).transaction(cur => { host = null; if (cur && cur.host !== uid) { host = cur; return null; } return cur; }).then(r => {
+const inviteText = () => `${S.name} zaprasza Cię na pojedynek w aplikacji Aplikant Polska (${DUEL_N} pytań z egzaminu na aplikację). Dołącz: ${inviteLink()} lub wpisz kod ${waitCode}.`;
+V.invite = () => `${tb('Zaproś znajomego')}<div class="stack" style="padding-bottom:16px"><div class="card col" style="align-items:center;text-align:center;gap:12px;padding:24px 20px"><span class="ibg" style="width:56px;height:56px;border-radius:16px">${ic('padd', 28)}</span><span class="small mute">Kod pojedynku</span>
+${waitCode ? `<div class="codebox" aria-label="Kod ${esc(waitCode.split('').join(' '))}">${waitCode.split('').map(c => `<span>${c}</span>`).join('')}</div><p class="small mute" style="margin:0">Kod jest ważny przez 10 minut. Znajomy może dołączyć w aplikacji lub w przeglądarce.</p><button class="btn" data-act="share">${ic('share', 20)}Udostępnij link</button><button class="btn out" data-act="copy">${ic('copy', 20)}Skopiuj kod</button>` : `<p class="small mute" style="margin:0">${ready() ? 'Tworzenie pokoju…' : 'Zaproszenia wymagają połączenia z internetem.'}</p>`}</div>
+${waitCode ? `<div class="card row" style="gap:14px"><span class="ibg pulse" style="border-radius:20px">?</span><span class="col"><span class="t16">Oczekiwanie na znajomego…</span><span class="small mute">Pojedynek rozpocznie się automatycznie</span></span></div>` : ''}
+<form class="card" id="joinf"><h2 class="ctitle" style="margin-bottom:12px">Masz kod od znajomego?</h2><div class="row"><input class="txt" id="jc" maxlength="6" autocapitalize="characters" autocomplete="off" placeholder="Wpisz 6-znakowy kod" aria-label="Kod zaproszenia" style="text-transform:uppercase;letter-spacing:.08em"><button class="btn sm">Dołącz</button></div></form></div>`;
+function share() { const t = inviteText(); const C = plug('Share'); if (C) C.share({title:'Aplikant Polska', text:t, dialogTitle:'Zaproś znajomego'}).catch(() => {}); else if (navigator.share) navigator.share({title:'Aplikant Polska', text:t}).catch(() => {}); else copy(true); }
+function copy(link) { const t = link ? inviteText() : waitCode; (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast(link ? 'Skopiowano link' : 'Skopiowano kod')).catch(() => toast('Kod: ' + waitCode)); }
+function joinCode(code) { code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (code.length !== 6) { toast('Kod ma 6 znaków'); return; } if (!S.name) { S.pendingCode = code; save(); go('onb'); return; } if (!ready()) { S.pendingCode = code; save(); toast('Brak połączenia z internetem'); return; }
+  let host = null, expired = false; db.ref('rooms/' + code).transaction(cur => { host = null; expired = false; if (cur && cur.host !== uid) { if (now() - (cur.ts || 0) > CODE_TTL) { expired = true; return null; } host = cur; return null; } return cur; }).then(r => {
+    if (expired) { toast('Kod wygasł – poproś o nowy'); return; }
     if (!host) { toast(r.snapshot.exists() ? 'To Twój własny kod' : 'Nie znaleziono pokoju lub kod wygasł'); return; }
-    createMatch({uid:host.host, name:host.name, rating:host.rating}).then(openMatch); }).catch(() => toast('Błąd połączenia')); }
+    const qids = Array.isArray(host.qs) && host.qs.every(i => QBY[i]) ? host.qs : null;
+    createMatch({uid:host.host, name:host.name, rating:host.rating}, qids).then(openMatch); }).catch(() => toast('Błąd połączenia')); }
 let linkDone = false;
 function checkLink() { if (linkDone) return; const d = new URLSearchParams(location.search).get('d') || S.pendingCode; if (!d) return; linkDone = true; delete S.pendingCode; save(); try { history.replaceState(null, '', location.pathname); } catch (e) {} if (!S.name) { S.pendingCode = d; save(); return; } joinCode(d); }
 function handleDeepLink(url) { const m = String(url || '').match(/[?&]d=([A-Za-z0-9]{6})|duel\/([A-Za-z0-9]{6})/); if (!m) return; const c = m[1] || m[2]; if (!S.name || !ready()) { S.pendingCode = c; save(); linkDone = false; return; } joinCode(c); }
-/* --- online: rozgrywka --- */
-function openMatch(id) { mRef = db.ref('matches/' + id); G = null; M = {id, data:null, shown:-1, revealed:-1};
+/* online: rozgrywka */
+function openMatch(id) { stopWaiting(); waitCode = null; mRef = db.ref('matches/' + id); G = null; M = {id, data:null, shown:-1, revealed:-1};
   mRef.child('on/' + uid).set(true); mRef.child('on/' + uid).onDisconnect().set(false);
   mRef.on('value', s => { const d = s.val(); if (!d) return; M.data = d; if (!G) { const op = Object.keys(d.p).find(k => k !== uid); const qs = d.qs.map(i => QBY[i]).filter(Boolean); if (qs.length < d.qs.length) { toast('Zaktualizuj aplikację, aby zagrać'); return; }
-    G = {mode:'online', qs, i:0, me:0, os:0, res:[], op:{n:d.p[op].name, r:d.p[op].rating | 0, uid:op}, sec:SEC}; go('match'); timers.push(setInterval(tick, 200)); tick(); } else tick(); }); }
+    clearTimers(); G = {mode:'online', qs, i:0, me:0, os:0, res:[], op:{n:d.p[op].name, r:d.p[op].rating | 0, uid:op}, sec:SEC}; go('match'); timers.push(setInterval(tick, 200)); tick(); } else tick(); }); }
 const A = (u, i) => M.data && M.data.a && M.data.a[u] && M.data.a[u][i];
 const sAt = i => M.data && M.data.s ? M.data.s[i] : undefined;
-function tick() { if (!M || !M.data || !G || G.mode !== 'online') return; const d = M.data, t = now();
+function tick() { if (!M || !M.data || !G || G.mode !== 'online' || view !== 'match') return; const d = M.data, t = now();
   let i = 0; while (sAt(i + 1) !== undefined && t >= sAt(i + 1)) i++;
   if (i >= G.qs.length) return finishOnline();
   const st = sAt(i); if (st === undefined) return;
   if (t < st) { const c = $('#cd'); if (c) c.textContent = Math.max(1, Math.ceil((st - t) / 1000)); return; }
-  if (M.shown !== i) { M.shown = i; G.i = i; G.picked = A(uid, i) ? A(uid, i).k : null; render(); if (i === 0) say('Pojedynek rozpoczęty.'); }
+  if (M.shown !== i) { M.shown = i; G.i = i; G.picked = A(uid, i) ? A(uid, i).k : null; render(); window.scrollTo(0, 0); if (i === 0) say('Pojedynek rozpoczęty.'); }
   const el = t - st, lim = SEC * 1000; if (M.revealed !== i) setTimer(el, lim);
   const mine = A(uid, i), his = A(G.op.uid, i), opGone = d.on && d.on[G.op.uid] === false;
-  if (his && M.revealed !== i) { const s2 = $('#st'); if (s2 && !s2.dataset.h) { s2.dataset.h = 1; s2.textContent = `${G.op.n.split(' ')[0]} już odpowiedział(a).`; } }
+  if (his && M.revealed !== i) { const s2 = $('#st'); if (s2 && !s2.dataset.h) { s2.dataset.h = 1; s2.textContent = 'Przeciwnik już odpowiedział.'; } }
   if (el >= lim && !mine && G.picked === null) { G.picked = '-'; mRef.child('a/' + uid + '/' + i).set({k:'-', ms:lim}); }
   const both = (mine || G.picked === '-') && (his || opGone);
   if ((both || el >= lim + 800) && M.revealed !== i) { M.revealed = i; onlineReveal(i); }
   if (M.revealed === i && his && G.res[i] && !G.res[i].opSeen) { G.res[i].opSeen = true; onlineReveal(i, true); }
   if (sAt(i + 1) === undefined && (both || el >= lim)) { const next = both ? t + REV : st + lim + REV; mRef.child('s/' + (i + 1)).transaction(c => c === null ? next : undefined); } }
 function onlinePick(k) { const i = M.shown; if (G.picked !== null || M.revealed === i) return; G.picked = k; const ms = now() - sAt(i); document.querySelector(`.opt[data-k="${k}"]`).classList.add('pick'); $('#st').textContent = 'Odpowiedź zapisana. Czekamy na przeciwnika…'; mRef.child('a/' + uid + '/' + i).set({k, ms}); }
-function onlineReveal(i, upd) { const q = G.qs[i], mine = A(uid, i) || {k:G.picked || '-', ms:SEC * 1000}, his = A(G.op.uid, i); const ok = mine.k === q.correctAnswer;
-  if (!upd) { const pts = ptsFor(ok, mine.ms, SEC); G.me += pts; track(q, ok); G.res[i] = {ok, q, p:mine.k, pts}; save(); }
-  let opOk = null, opPts = 0; if (his) { opOk = his.k === q.correctAnswer; opPts = ptsFor(opOk, his.ms, SEC); if (!G.res[i].opc) { G.res[i].opc = true; G.os += opPts; } }
-  markReveal(q, mine.k, his ? his.k : null, ok, G.res[i].pts, opOk, opPts, null); }
+function onlineReveal(i, upd) { const q = G.qs[i], mine = A(uid, i) || {k:G.picked || '-', ms:SEC * 1000}, his = A(G.op.uid, i);
+  if (!upd) { const ok = track(q, mine.k, 'duel'); const pts = ptsFor(ok, mine.ms, SEC); G.me += pts; if (ok && (!S.fast || mine.ms < S.fast)) S.fast = mine.ms; G.res[i] = {ok, q, p:mine.k, pts, ms:mine.ms}; save(); }
+  if (his && !G.res[i].opc) { G.res[i].opc = true; G.os += ptsFor(his.k === q.correctAnswer, his.ms, SEC); }
+  markReveal(q, mine.k, his ? his.k : null, G.res[i].pts); const st = $('#st'); if (st && his) st.textContent = i + 1 < G.qs.length ? 'Przeciwnik odpowiedział. Następne pytanie za chwilę.' : 'Koniec pojedynku. Wynik za chwilę…'; }
 function finishOnline() { if (G.done) return; G.done = true; clearTimers(); if (mRef) { mRef.off(); mRef.child('on/' + uid).onDisconnect().cancel(); mRef.child('on/' + uid).set(false); }
-  for (let i = 0; i < G.qs.length; i++) { const q = G.qs[i]; if (!G.res[i]) { const mine = A(uid, i); const ok = !!mine && mine.k === q.correctAnswer; const pts = mine ? ptsFor(ok, mine.ms, SEC) : 0; G.me += pts; G.res[i] = {ok, q, p:mine ? mine.k : '-', pts}; }
+  for (let i = 0; i < G.qs.length; i++) { const q = G.qs[i]; if (!G.res[i]) { const mine = A(uid, i); const ok = !!mine && mine.k === q.correctAnswer; const pts = mine ? ptsFor(ok, mine.ms, SEC) : 0; G.me += pts; G.res[i] = {ok, q, p:mine ? mine.k : '-', pts, ms:mine ? mine.ms : SEC * 1000}; }
     const his = A(G.op.uid, i); if (his && !G.res[i].opc) { G.res[i].opc = true; G.os += ptsFor(his.k === q.correctAnswer, his.ms, SEC); } }
   finish(); }
-function finish() { clearTimers(); const d = G.mode !== 'practice'; let r = null;
+function finish() { clearTimers(); const d = hasOp(); let r = null; G.delta = null; G.done = true;
   if (d) { r = G.forfeit ? 0 : G.me > G.os ? 1 : G.me < G.os ? 0 : .5; G.r = r; S.games++; if (r === 1) S.wins++; else if (r === 0) S.losses++; else S.draws++;
     if (G.mode === 'online' || G.mode === 'shadow') { const K = G.mode === 'online' ? 32 : 16; const e = 1 / (1 + 10 ** ((G.op.r - S.rating) / 400)); G.delta = Math.round(K * (r - e)); S.rating = Math.max(100, S.rating + G.delta); }
+    if (G.mode === 'bot' && G.diff === 'mec' && r === 1) S.mecWin = 1;
     const wp = Math.round(G.me / 10) + (r === 1 ? 30 : r === .5 ? 15 : 5); G.wp = wp; S.points += wp; addWeekly(wp);
-    S.hist = (S.hist || []).concat({op:G.op.n, ai:!!G.op.ai, me:G.me, os:G.os, r, d:new Date().toLocaleDateString('pl-PL')}).slice(-30); }
-  else { const p = G.res.filter(x => x.ok).length * 5; S.points += p; G.wp = p; }
-  save(); pushProfile(); view = 'result'; $('#nav').style.display = ''; render(); window.scrollTo(0, 0);
+    S.hist = (S.hist || []).concat({op:G.op.n, ai:!!G.op.ai, me:G.me, os:G.os, r, d:Date.now(), m:G.mode}).slice(-30); }
+  else { const p = G.res.filter(x => x.ok).length * 5; S.points += p; G.wp = p; addWeekly(p); }
+  tickPassa(); save(); pushProfile(); checkBadges(); delete LB.all; delete LB.week; delete LB.month; view = 'result'; stack = []; render(); window.scrollTo(0, 0);
   say(d ? (r === 1 ? 'Wygrana! ' : r === 0 ? 'Przegrana. ' : 'Remis. ') + G.me + ' do ' + G.os : 'Trening zakończony.'); }
-const review = list => list.map((x, k) => `<details class="rv"><summary><span class="dot" style="background:${x.ok ? 'var(--em)' : 'var(--red)'}" aria-label="${x.ok ? 'dobrze' : 'źle'}"></span><span>${x.k || k + 1}. ${esc(x.q.question)}</span></summary>
-<p><b>Prawidłowa odpowiedź: ${x.q.correctAnswer}) ${esc(x.q.options[x.q.correctAnswer])}</b></p>${x.p && x.p !== '-' && !x.ok ? `<p class="mute">Twoja odpowiedź: ${x.p}) ${esc(x.q.options[x.p])}</p>` : x.p === '-' || !x.p ? '<p class="mute">Brak odpowiedzi</p>' : ''}
-<div class="basis"><b>Podstawa prawna:</b> ${esc(x.q.legalBasis)}<br>${esc(ex(x.q))}<br><span class="small mute">Egzamin ${EXDATE[x.q.year]}, pyt. ${x.q.n} · ${esc(CATS[x.q.category])}</span></div></details>`).join('');
-V.result = () => { const d = G.mode !== 'practice'; const t = !d ? 'Trening zakończony' : G.r === 1 ? 'Wygrana!' : G.r === 0 ? 'Przegrana' : 'Remis'; const nOk = G.res.filter(x => x && x.ok).length;
-  return `<div class="card" style="text-align:center;padding:22px 16px"><div class="small mute">${{online:'Pojedynek online', shadow:'Pojedynek · Przeciwnik AI', bot:'Trening z Botem · ' + (G.op && G.op.label || ''), practice:esc(G.title || 'Trening')}[G.mode]}</div><h1 style="font-size:30px;margin-top:4px;color:${!d ? 'var(--ink)' : G.r === 1 ? 'var(--em)' : G.r === 0 ? 'var(--red)' : 'var(--ink)'}">${t}</h1>
-${d ? `<div class="hud" style="margin:16px 0"><div class="pl" style="align-items:center">${av(S.name, 'lg')}<span class="sc">${G.me}</span><span class="small">Ty</span></div><div class="xb">VS</div><div class="pl" style="align-items:center">${av(G.op.n, 'lg', G.op.ai)}<span class="sc">${G.os}</span><span class="small">${esc(G.op.n)}</span></div></div>` : ''}
-<p class="b" style="margin:0">${nOk} / ${G.res.length} poprawnych odpowiedzi</p>
-${G.delta != null ? `<p style="margin:6px 0 0;font-weight:800;color:${G.delta >= 0 ? 'var(--em)' : 'var(--red)'}">${G.delta >= 0 ? '+' : ''}${G.delta} ELO → ${S.rating} (${rankOf(S.rating)})</p>` : d ? '<p class="small mute" style="margin:6px 0 0">Trening z Botem nie zmienia rankingu ELO.</p>' : ''}
-<p class="small mute" style="margin:4px 0 0">+${G.wp} pkt${d ? ' do Ligi Tygodniowej' : ''}</p>
-<div style="display:grid;gap:8px;margin-top:14px"><button class="btn em" data-act="${G.mode === 'online' || G.mode === 'shadow' ? 'find' : G.mode === 'bot' ? 'bot' : 'home'}">${G.mode === 'practice' ? 'Wróć do startu' : 'Zagraj ponownie'}</button><button class="btn ghost" data-go="home">Start</button></div></div>
-<h2>Omówienie pytań</h2><div class="lst">${review(G.res.filter(Boolean))}</div>`; };
-function leaveCleanup(next) { if (view === 'search' || view === 'wait') cancelSearch(); if (view === 'match' && next !== 'result') { clearTimers(); if (G && G.mode === 'online' && mRef) { mRef.off(); mRef.child('on/' + uid).set(false); mRef = null; M = null; } } if (view === 'xq') clearInterval(XT); }
-/* ---------- Tryb Egzaminacyjny ---------- */
+V.result = () => { const d = hasOp(); const res = G.res.filter(Boolean); const nOk = res.filter(x => x.ok).length; const ans = res.filter(x => x.p && x.p !== '-'); const avg = ans.length ? ans.reduce((a, x) => a + x.ms, 0) / ans.length : 0; const fast = res.filter(x => x.ok).reduce((a, x) => Math.min(a, x.ms), Infinity);
+  const t = !d ? 'Trening zakończony' : G.r === 1 ? 'Wygrana' : G.r === 0 ? 'Przegrana' : 'Remis';
+  return `${tb(d ? 'Wynik pojedynku' : G.title, {close:true})}<div class="stack" style="padding-bottom:16px"><section class="vs" style="padding:26px 20px"><span style="color:var(--sky);display:inline-block">${ic('trophy', 34)}</span><h2 style="margin:8px 0 14px;font-size:30px">${t}</h2>
+${d ? `<div class="row" style="justify-content:center;gap:16px"><span class="av">${esc(ini(S.name))}</span><b style="font-size:30px;font-variant-numeric:tabular-nums">${G.me} : ${G.os}</b><span class="av w">${G.op.ai ? 'AI' : esc(ini(G.op.n))}</span></div>` : `<b style="font-size:40px">${nOk} / ${res.length}</b>`}
+<div style="margin-top:14px"><span class="okpill sky">${G.delta != null ? `${G.delta >= 0 ? '+' : ''}${G.delta} ELO · nowy wynik ${num(S.rating)}` : G.mode === 'bot' ? 'Trening z botem nie zmienia ELO · +' + G.wp + ' pkt' : '+' + G.wp + ' pkt do Ligi Tygodniowej'}</span></div>${d ? `<p style="margin:10px 0 0">${G.op.ai ? (G.mode === 'bot' ? 'Bot · poziom ' + esc(DIFF[G.diff].n) : 'Przeciwnik AI: ' + esc(G.op.n)) : 'Przeciwnik: ' + esc(G.op.n)}</p>` : ''}</section>
+<div class="list">${[['check','Poprawne odpowiedzi', `${nOk} / ${res.length}`], ['timer','Średni czas odpowiedzi', avg && G.sec ? secs(avg) : '—'], ['bolt','Najszybsza odpowiedź', isFinite(fast) && G.sec ? secs(fast) : '—']].map(([i, l, v]) => `<div class="li"><span class="ibg">${ic(i, 22)}</span><span class="sp tt" style="font-weight:400">${l}</span><span class="val">${v}</span></div>`).join('')}</div>
+<button class="btn" data-act="again">${ic('replay', 20)}${d ? 'Rewanż' : 'Nowy trening'}</button><button class="btn out" data-go="review">Przejrzyj odpowiedzi</button><button class="btn soft" data-act="home">Wróć do strony głównej</button></div>`; };
+const reviewList = list => list.map((x, k) => `<details class="rv"><summary><span class="dot" style="background:${x.ok ? 'var(--ok)' : 'var(--no)'}" aria-label="${x.ok ? 'dobrze' : 'źle'}"></span><span>${x.n || k + 1}. ${esc(x.q.question)}</span></summary>
+${!x.ok ? `<div class="ans no">${ic('close', 18)}<span>${x.p && x.p !== '-' ? 'Twoja odpowiedź: ' + x.p + ' · ' + esc(x.q.options[x.p]) : 'Brak odpowiedzi'}</span></div>` : ''}<div class="ans ok">${ic('check', 18)}<span>Poprawna odpowiedź: ${x.q.correctAnswer} · ${esc(x.q.options[x.q.correctAnswer])}</span></div>
+<div class="basis" style="margin-top:12px"><div class="hd">${ic('book', 18)}Podstawa prawna</div><h3>${esc(x.q.legalBasis)}</h3><p>${esc(x.q.explanation)}</p><p class="small mute" style="margin-top:8px">Egzamin ${x.q.year}, pyt. ${x.q.n} · ${esc(BR[x.q.branch])}</p></div></details>`).join('');
+let RV = null, RVT = null;
+V.review = () => { const list = RV || (G ? G.res.filter(Boolean) : []); return `${tb(RVT || 'Przegląd odpowiedzi')}<div class="stack" style="padding-bottom:16px">${reviewList(list) || '<p class="note">Brak pytań.</p>'}</div>`; };
+function leaveCleanup(next) { if (view === 'duel' && SEARCH && next !== 'match') cancelSearch(); if (view === 'invite' && next !== 'match') cancelSearch(); if (view === 'match' && next !== 'result') { clearTimers(); if (G && G.mode === 'online' && mRef) { mRef.off(); mRef.child('on/' + uid).set(false); mRef = null; M = null; } } if (['xq','xmap'].includes(view) && !['xq','xmap','xres'].includes(next)) pauseExam(); if (view === 'review') { RV = null; RVT = null; } }
+/* ---------- trening z botem ---------- */
+V.bot = () => { const b = S.bot; return `${tb('Trening z botem')}<div class="stack" style="padding-bottom:16px"><div class="banner" style="flex-direction:row;align-items:center;gap:14px"><span class="ibg" style="background:var(--sky);color:#1C2C5B">${ic('bot', 24)}</span><span class="col"><b class="serif" style="font-size:20px">Gra offline</b><span class="small" style="opacity:.8">Bez internetu i bez wpływu na ranking</span></span></div>
+<div class="card"><h2 class="ctitle">Poziom trudności</h2><div role="radiogroup">${Object.entries(DIFF).map(([k, d]) => `<button class="radio ${b.diff === k ? 'on' : ''}" role="radio" aria-checked="${b.diff === k}" data-diff="${k}"><i></i><span class="col"><span class="tt">${d.n}</span><span class="sm">${d.d}</span></span></button>`).join('')}</div></div>
+<div class="card"><div class="lbl" style="margin-top:0">Liczba pytań</div><div class="chips">${[5, 10, 15].map(n => `<button class="chip ${b.n === n ? 'on' : ''}" data-bn="${n}" aria-pressed="${b.n === n}">${n} pytań</button>`).join('')}</div><div class="lbl">Czas na odpowiedź</div><div class="chips">${[[15, '15 s'], [30, '30 s'], [0, 'Bez limitu']].map(([n, l]) => `<button class="chip ${b.sec === n ? 'on' : ''}" data-bs="${n}" aria-pressed="${b.sec === n}">${l}</button>`).join('')}</div>
+<p class="small mute" style="margin:12px 0 0">Zakres: ${S.branch === 'all' ? 'wszystkie działy' : esc(BR[S.branch])}${S.year === 'all' ? '' : ', arkusz ' + S.year}.</p></div>
+<button class="btn" data-act="bot">Rozpocznij trening</button></div>`; };
+/* ---------- egzamin ---------- */
 let XT = null; const X = () => S.exam;
-V.exam = () => { const e = X(); const open = e && !e.done; const last = (S.exams || []).slice(-5).reverse(); const best = Math.max(0, ...(S.exams || []).map(x => x.s));
-  return `<h1>Tryb Egzaminacyjny</h1><p class="mute">Ćwicz wybrany dział albo rozwiąż pełną symulację egzaminu. Działa bez internetu.</p>
-<h2>Ćwiczenia z działu</h2>${catSeg()}
-<div class="row" style="margin-top:10px;gap:8px"><select class="txt" id="pcount" aria-label="Liczba pytań">${[10, 20, 40].map(n => `<option value="${n}" ${S.pcount === n ? 'selected' : ''}>${n} pytań</option>`).join('')}</select><select class="txt" id="ptimer" aria-label="Limit czasu">${[[0, 'Bez limitu czasu'], [20, '20 s na pytanie'], [60, '60 s na pytanie']].map(([v, l]) => `<option value="${v}" ${S.ptimer === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-<button class="btn" style="margin-top:10px" data-act="catpractice">Rozpocznij ćwiczenia</button>
-<h2>Symulacja Egzaminu</h2><p class="small mute" style="margin-top:-4px">${EXN} pytań, ${EXMIN} minut, próg zaliczenia ${PASS} pkt.</p>
-${open ? `<div class="card" style="border:2px solid var(--em);margin-bottom:10px"><div class="b">Masz niedokończoną symulację</div><p class="small mute" style="margin:4px 0 12px">Odpowiedzi: ${e.ans.filter(Boolean).length}/${e.ids.length} · pozostało ${fmt(e.end - Date.now())}</p><button class="btn em" data-act="xresume">Kontynuuj</button></div>` : ''}
-<div class="lst">${[['2026', 'Egzamin z 26 września 2026 r.'], ['2025', 'Egzamin z 27 września 2025 r.'], ['2024', 'Egzamin z 28 września 2024 r.'], ['mix', 'Zestaw losowy ze wszystkich lat']].map(([k, l]) => `<button class="li" data-xstart="${k}"><div class="sp"><div class="b">${l}</div><div class="small mute">${k === 'mix' ? '150 pytań w proporcjach działów' : 'Oryginalna kolejność pytań'}</div></div><span class="pts" style="color:var(--em)">Start ›</span></button>`).join('')}</div>
-<h2>Historia</h2>${last.length ? `<p class="small mute" style="margin-top:-4px">Najlepszy wynik: ${best}/${EXN}</p><div class="lst">${last.map(x => `<div class="li"><div class="sp"><div class="b">${x.src === 'mix' ? 'Zestaw losowy' : 'Egzamin ' + x.src}</div><div class="small mute">${esc(x.d)} · ${esc(x.t)}</div></div><span class="pts" style="color:${x.s >= PASS ? 'var(--em)' : 'var(--red)'}">${x.s}/${x.n || EXN}</span></div>`).join('')}</div>` : '<div class="li small mute">Brak podejść.</div>'}`; };
+const xleft = e => e.paused != null ? e.paused : e.end - Date.now();
+const srcName = s => s === 'mix' ? 'Losowy zestaw' : 'Arkusz ' + s;
+V.exam = () => { const e = X(); const open = e && !e.done; return `${hdr('Egzamin próbny', 'Symulacja egzaminu wstępnego · tryb offline')}<div class="abar"><button class="ib" data-go="source" aria-label="Informacje">${ic('info', 24)}</button></div>
+<div class="stack" style="padding-bottom:16px"><div class="card" style="padding:18px 8px"><div class="stats"><div><b>${EXN}</b><span>pytań</span></div><div><b>${EXMIN}</b><span>minut</span></div><div><b>${PASS}</b><span>pkt – próg</span></div></div></div>
+${open ? `<div class="card" style="background:var(--chip);border:1.5px solid rgba(108,171,221,.7)"><div class="row" style="gap:8px;color:var(--ink2)">${ic('pause', 20)}<b class="serif" style="font-size:18px">Niedokończony egzamin</b></div><p class="small" style="margin:8px 0;color:var(--ink2)">${srcName(e.src)} · pytanie ${e.i + 1} z ${e.ids.length} · pozostało ${fmt(xleft(e))}</p><div class="ptrack" style="background:var(--card)"><i style="width:${100 * e.ans.filter(Boolean).length / e.ids.length}%"></i></div><button class="btn" style="margin-top:12px" data-act="xresume">Wróć do egzaminu</button></div>` : ''}
+<div class="card"><h2 class="ctitle">Wybierz arkusz</h2><div role="radiogroup">${YEARS.map(y => [String(y), 'Arkusz ' + y, 'Oryginalna kolejność pytań']).concat([['mix', 'Losowy zestaw', EXN + ' pytań ze wszystkich lat']]).map(([k, t, s]) => `<button class="radio ${S.xsrc === k ? 'on' : ''}" role="radio" aria-checked="${S.xsrc === k}" data-xsrc="${k}"><i></i><span class="col"><span class="tt">${t}</span><span class="sm">${s}</span></span></button>`).join('')}</div></div>
+<button class="btn" data-act="xstart">Rozpocznij egzamin</button>
+<div class="list">${li('data-act="train"', 'bolt', 'Szybki trening', '10 pytań z podstawą prawną po każdej odpowiedzi')}</div>
+<p class="notel">Odpowiedzi do arkuszy 2024 i 2025 odpowiadają stanowi prawnemu z dnia egzaminu.</p>
+${(S.exams || []).length ? `<div class="sh"><span>Historia</span></div><div class="list">${S.exams.slice(-5).reverse().map(x => `<div class="li"><span class="sp col"><span class="tt">${srcName(x.src)}</span><span class="sm">${typeof x.d === 'number' ? relDay(x.d) : esc(x.d)} · ${esc(x.t)}</span></span><span class="val" style="color:${x.s >= Math.ceil(PASS * (x.n || EXN) / EXN) ? 'var(--ok)' : 'var(--no)'}">${x.s}/${x.n || EXN}</span></div>`).join('')}</div>` : ''}</div>`; };
 function examStart(src) { let qs; const P = playable();
-  if (src === 'mix') { const by = {}; P.forEach(q => (by[q.category] = by[q.category] || []).push(q)); qs = []; Object.values(by).forEach(a => qs.push(...shuffle(a).slice(0, Math.round(a.length / P.length * EXN)))); qs = shuffle(qs.concat(shuffle(P.filter(q => !qs.includes(q))).slice(0, Math.max(0, EXN - qs.length)))).slice(0, EXN); }
+  if (src === 'mix') { const by = {}; P.forEach(q => (by[q.branch] = by[q.branch] || []).push(q)); qs = []; Object.values(by).forEach(a => qs.push(...shuffle(a).slice(0, Math.round(a.length / P.length * EXN)))); qs = shuffle(qs.concat(shuffle(P.filter(q => !qs.includes(q))).slice(0, Math.max(0, EXN - qs.length)))).slice(0, EXN); }
   else qs = P.filter(q => q.year === +src).sort((a, b) => a.n - b.n);
-  S.exam = {src, ids:qs.map(q => q.id), ans:Array(qs.length).fill(''), flag:[], i:0, start:Date.now(), end:Date.now() + EXMIN * 60000, done:false}; save(); go('xq'); xTick(); }
+  S.exam = {src, ids:qs.map(q => q.id), ans:Array(qs.length).fill(''), flag:[], i:0, start:Date.now(), end:Date.now() + EXMIN * 60000, paused:null, done:false}; save(); go('xq'); xTick(); }
+function resumeExam() { const e = X(); if (!e) return; if (e.paused != null) { e.end = Date.now() + e.paused; e.paused = null; save(); } go('xq'); xTick(); }
+function pauseExam() { const e = X(); clearInterval(XT); if (e && !e.done && e.paused == null) { e.paused = Math.max(0, e.end - Date.now()); save(); } }
 const xq = i => QBY[X().ids[i]];
-V.xq = () => { const e = X(), i = e.i, q = xq(i); const left = e.end - Date.now(); const done = e.ans.filter(Boolean).length;
-  return `<div class="xbar"><button class="chip" data-act="xmap">${i + 1}/${e.ids.length} ▾</button><div class="sp"></div><span class="small mute">${done} odp.</span><span class="clock ${left < 600000 ? 'low' : ''}" id="clock">${fmt(left)}</span></div>
-<div class="card"><div class="row" style="flex-wrap:wrap;gap:6px"><span class="tag">${esc(CATS[q.category])}</span><span class="tag">Egzamin ${q.year}, pyt. ${q.n}</span></div><p class="qtext" id="qt">${i + 1}. ${esc(q.question)}</p>
-<div class="opts" role="group" aria-labelledby="qt">${['A', 'B', 'C'].map(k => `<button class="opt ${e.ans[i] === k ? 'pick' : ''}" data-xa="${k}" aria-pressed="${e.ans[i] === k}"><span class="k">${k}</span><span>${esc(q.options[k])}</span></button>`).join('')}</div></div>
-<div class="grid2" style="margin-top:12px"><button class="btn ghost" data-act="xprev" ${i === 0 ? 'disabled' : ''}>‹ Poprzednie</button><button class="btn" data-act="xnext">${i + 1 < e.ids.length ? 'Następne ›' : 'Podsumowanie'}</button></div>
-<div class="grid2" style="margin-top:10px"><button class="btn ghost" data-act="xflag">${e.flag.includes(i) ? 'Usuń oznaczenie' : 'Oznacz'}</button><button class="btn ghost" data-act="xend" style="color:var(--red)">Zakończ</button></div>
-<button class="btn ghost" style="margin-top:10px" data-act="xpause">Przerwij i wróć później</button>`; };
-function xTick() { clearInterval(XT); XT = setInterval(() => { const e = X(); if (!e || e.done || view !== 'xq') { clearInterval(XT); return; } const l = e.end - Date.now(); const c = $('#clock'); if (c) { c.textContent = fmt(l); c.classList.toggle('low', l < 600000); } if (l <= 0) { clearInterval(XT); examFinish(true); } }, 1000); }
-function modal(html, onClick) { const o = document.createElement('div'); o.className = 'ov'; o.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${html}</div>`; o.addEventListener('click', ev => { if (ev.target === o || ev.target.closest('[data-close]')) { o.remove(); return; } onClick && onClick(ev, o); }); document.body.appendChild(o); return o; }
-function confirmBox(txt, ok, okLabel = 'Zakończ') { modal(`<p class="b" style="margin-top:0">${txt}</p><div class="grid2"><button class="btn ghost" data-close>Wróć</button><button class="btn" data-yes>${okLabel}</button></div>`, (ev, o) => { if (ev.target.closest('[data-yes]')) { o.remove(); ok(); } }); }
-function xMap() { const e = X(); modal(`<div class="row"><b>Mapa pytań</b><div class="sp"></div><button class="chip" data-close>Zamknij</button></div><p class="small mute" style="margin:6px 0 0">Granatowe: z odpowiedzią · żółta ramka: oznaczone</p><div class="qgrid">${e.ids.map((_, k) => `<button data-xj="${k}" class="${e.ans[k] ? 'a' : ''} ${e.flag.includes(k) ? 'f' : ''} ${k === e.i ? 'c' : ''}">${k + 1}</button>`).join('')}</div>`, (ev, o) => { const j = ev.target.closest('[data-xj]'); if (j) { e.i = +j.dataset.xj; save(); o.remove(); render(); } }); }
-function examFinish(auto) { const e = X(); clearInterval(XT); e.done = true; e.fin = Math.min(Date.now(), e.end); let s = 0; e.ids.forEach((id, k) => { const q = xq(k); const ok = q.correctAnswer === e.ans[k]; if (ok) s++; if (e.ans[k]) track(q, ok); }); e.score = s;
-  S.exams = (S.exams || []).concat({src:e.src, s, n:e.ids.length, d:new Date().toLocaleDateString('pl-PL'), t:fmt(e.fin - e.start)}).slice(-30); S.points += s; save(); pushProfile(); if (auto) toast('Czas minął'); go('xres'); }
-V.xres = () => { const e = X(); if (!e || !e.done) return V.exam(); const s = e.score, n = e.ids.length, ok = s >= PASS * n / EXN; const rows = e.ids.map((id, k) => ({q:xq(k), p:e.ans[k] || '-', ok:xq(k).correctAnswer === e.ans[k], k:k + 1}));
-  const byc = {}; rows.forEach(r => { const c = r.q.category; byc[c] = byc[c] || [0, 0]; byc[c][1]++; if (r.ok) byc[c][0]++; });
-  const f = S.xf || 'bad'; const shown = rows.filter(r => f === 'all' || (f === 'bad' ? !r.ok : r.ok));
-  return `<div class="card" style="text-align:center;padding:22px 16px"><div class="small mute">${e.src === 'mix' ? 'Zestaw losowy' : 'Egzamin ' + e.src} · czas ${fmt(e.fin - e.start)}</div><div class="big" style="margin-top:8px;color:${ok ? 'var(--em)' : 'var(--red)'}">${s}<span style="font-size:24px" class="mute">/${n}</span></div>
-<h1 style="margin-top:6px">${ok ? 'Wynik pozytywny' : 'Wynik negatywny'}</h1><p class="mute">${ok ? 'Próg zaliczenia osiągnięty.' : 'Do progu brakuje ' + (Math.ceil(PASS * n / EXN) - s) + ' pkt.'}</p>
-<div class="grid2"><button class="btn" data-go="exam">Nowy egzamin</button><button class="btn ghost" data-act="mistakes">Powtórka błędów</button></div></div>
-<h2>Wynik według działów</h2><div class="card" style="display:grid;gap:12px">${Object.entries(byc).map(([c, [a, b]]) => `<div class="cbar"><div class="row"><span class="small">${esc(CATS[c])}</span><div class="sp"></div><b class="small">${a}/${b}</b></div><div class="t"><i style="width:${Math.round(100 * a / b)}%"></i></div></div>`).join('')}</div>
-<h2>Omówienie</h2><div class="seg">${[['bad', 'Błędne i bez odpowiedzi'], ['good', 'Poprawne'], ['all', 'Wszystkie']].map(([k, l]) => `<button data-xf="${k}" class="${f === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-<div class="lst" style="margin-top:10px">${review(shown) || '<div class="li small mute">Brak pytań w tym widoku.</div>'}</div>`; };
+const xtimer = e => `<span class="timerpill ${xleft(e) < 600000 ? 'low' : ''}" id="clock">${ic('timer', 18)}<span id="clk">${fmt(xleft(e))}</span></span>`;
+V.xq = () => { const e = X(), i = e.i, q = xq(i); const done = e.ans.filter(Boolean).length; const fl = e.flag.includes(i);
+  return `${tb(srcName(e.src), {close:true, right:`<span style="margin-left:auto">${xtimer(e)}</span>`})}<div class="stack" style="padding-bottom:16px"><div class="card" style="padding:14px 18px"><div class="row small" style="margin-bottom:8px"><b class="med" style="font-size:15px;color:var(--ink)">Pytanie ${i + 1} z ${e.ids.length}</b><span class="sp"></span><span class="mute">Odpowiedziano: ${done}</span></div><div class="ptrack"><i style="width:${100 * (i + 1) / e.ids.length}%"></i></div></div>
+<div class="qcard"><div class="row"><span class="qtag">${esc(BR[q.branch])}</span><span class="sp"></span>${fl ? `<span class="flagt">${ic('flag', 18)}Oznaczone</span>` : ''}</div><p class="qtext" id="qt">${esc(q.question)}</p><div class="opts" role="radiogroup" aria-labelledby="qt">${['A','B','C'].map(k => `<button class="opt ${e.ans[i] === k ? 'sel' : ''}" role="radio" aria-checked="${e.ans[i] === k}" data-xa="${k}"><span class="k">${k}</span><span class="tx">${esc(q.options[k])}</span></button>`).join('')}</div></div>
+<div class="card stack" style="padding:16px"><div class="grid2"><button class="btn soft sm" style="width:100%" data-act="xflag" aria-pressed="${fl}"><span style="color:var(--or)">${ic('flag', 18)}</span>${fl ? 'Usuń oznaczenie' : 'Wrócę później'}</button><button class="btn soft sm" style="width:100%" data-go="xmap">${ic('grid', 18)}Mapa pytań</button></div><div class="grid2"><button class="btn out" data-act="xprev" ${i === 0 ? 'disabled' : ''}>Poprzednie</button><button class="btn" data-act="xnext">${i + 1 < e.ids.length ? 'Następne' : 'Podsumowanie'}</button></div></div>
+<button class="row small mute" style="justify-content:center;gap:6px;padding:8px;width:100%" data-act="xpause">${ic('pause', 18)}Wstrzymaj egzamin</button></div>`; };
+let XTAB = 0;
+V.xmap = () => { const e = X(); const n = e.ids.length; const pages = Math.ceil(n / 50); if (XTAB >= pages) XTAB = 0; const a = e.ans.filter(Boolean).length;
+  return `${tb('Mapa pytań', {right:`<span style="margin-left:auto">${xtimer(e)}</span>`})}<div class="stack" style="padding-bottom:16px"><div class="seg" role="tablist">${Array.from({length:pages}, (_, p) => `<button role="tab" data-xtab="${p}" class="${XTAB === p ? 'on' : ''}" aria-selected="${XTAB === p}">${p * 50 + 1}–${Math.min(n, p * 50 + 50)}</button>`).join('')}</div>
+<div class="card"><div class="qmap">${e.ids.slice(XTAB * 50, XTAB * 50 + 50).map((_, j) => { const k = XTAB * 50 + j; return `<button data-xj="${k}" class="${e.flag.includes(k) ? 'f' : e.ans[k] ? 'a' : ''} ${k === e.i ? 'c' : ''}" aria-label="Pytanie ${k + 1}${e.ans[k] ? ', odpowiedziano' : ''}${e.flag.includes(k) ? ', oznaczone' : ''}">${k + 1}</button>`; }).join('')}</div></div>
+<div class="card legend"><span><i style="background:var(--navy);border-color:var(--navy)"></i>Odpowiedziano · ${a}</span><span><i style="background:var(--orbg);border-color:var(--or)"></i>Wrócę później · ${e.flag.length}</span><span><i></i>Bez odpowiedzi · ${n - a}</span><span><i style="border:2.5px solid var(--sky)"></i>Bieżące pytanie</span></div>
+<button class="btn" data-act="xend">Zakończ i oceń egzamin</button><p class="note">Pytania bez odpowiedzi zostaną ocenione jako błędne.</p></div>`; };
+function xTick() { clearInterval(XT); XT = setInterval(() => { const e = X(); if (!e || e.done || !['xq','xmap'].includes(view)) { clearInterval(XT); return; } const l = xleft(e); const c = $('#clk'); if (c) { c.textContent = fmt(l); $('#clock').classList.toggle('low', l < 600000); } if (l <= 0) { clearInterval(XT); examFinish(true); } }, 1000); }
+function examFinish(auto) { const e = X(); clearInterval(XT); if (e.paused == null) e.paused = Math.max(0, e.end - Date.now()); e.done = true; e.dur = EXMIN * 60000 - e.paused; let s = 0; e.ids.forEach((id, k) => { const q = xq(k); if (e.ans[k]) { if (track(q, e.ans[k], 'exam')) s++; } else S.mist[q.id] = {c:0, src:'exam', t:Date.now(), p:''}; }); e.score = s;
+  S.exams = (S.exams || []).concat({src:e.src, s, n:e.ids.length, d:Date.now(), t:fmt(e.dur)}).slice(-30); S.points += s; tickPassa(); save(); pushProfile(); checkBadges(); if (auto) toast('Czas minął'); stack = []; view = 'xres'; render(); window.scrollTo(0, 0); }
+V.xres = () => { const e = X(); if (!e || !e.done) return V.exam(); const s = e.score, n = e.ids.length, pass = Math.ceil(PASS * n / EXN), ok = s >= pass;
+  const rows = e.ids.map((id, k) => ({q:xq(k), p:e.ans[k] || '-', ok:xq(k).correctAnswer === e.ans[k], n:k + 1})); const bad = rows.filter(r => !r.ok);
+  const byb = {}; rows.forEach(r => { const b = r.q.branch; byb[b] = byb[b] || [0, 0]; byb[b][1]++; if (r.ok) byb[b][0]++; });
+  return `${tb('Wynik egzaminu', {close:true})}<div class="stack" style="padding-bottom:16px"><section class="vs" style="padding:24px 20px"><span class="small" style="opacity:.8">${srcName(e.src)}</span><div style="margin:10px 0 12px"><span class="bigscore">${s}</span><span class="serif" style="font-size:22px;opacity:.85"> / ${n} pkt</span></div><span class="okpill ${ok ? '' : 'no'}">${ic(ok ? 'check' : 'close', 16)}${ok ? 'Egzamin zdany' : 'Egzamin niezdany'} · próg ${pass} pkt</span></section>
+<div class="card" style="padding:18px 8px"><div class="stats"><div><b style="color:var(--ok)">${s}</b><span>Poprawne</span></div><div><b style="color:var(--no)">${n - s}</b><span>Błędne</span></div><div><b>${fmt(e.dur || 0)}</b><span>Czas</span></div></div></div>
+<div class="card"><h2 class="ctitle" style="margin-bottom:14px">Wyniki według działów</h2><div class="bars">${Object.entries(byb).sort((a, b) => b[1][1] - a[1][1]).map(([b, [a, t]]) => `<div><div class="row small"><span style="color:var(--ink)">${esc(BR[b])}</span><span class="sp"></span><b style="color:var(--ink2)">${a} / ${t}</b></div><div class="t"><i class="${a / t < .7 ? 'lo' : ''}" style="width:${Math.round(100 * a / t)}%"></i></div></div>`).join('')}</div></div>
+<button class="btn" data-act="xbad" ${bad.length ? '' : 'disabled'}>${ic('search', 20)}Analiza błędów (${bad.length})</button><button class="btn out" data-act="xpractice" ${bad.length ? '' : 'disabled'}>${ic('replay', 20)}Ćwicz błędy</button></div>`; };
+/* ---------- działy, błędy, ranking, odznaki ---------- */
+V.branches = () => `${tb('Działy prawa')}<p class="notel" style="margin:-4px 8px 12px">Wybierz dział, aby w pojedynkach i treningu pojawiały się tylko pytania z tego zakresu.</p><div class="stack" style="padding-bottom:16px">
+<button class="card row" style="gap:14px;text-align:left;width:100%" data-br="all" data-back="1" aria-pressed="${S.branch === 'all'}"><span class="ibg navy">${ic('grid', 22)}</span><span class="sp col"><span class="t16">Wszystkie działy</span><span class="small" style="color:var(--link)">${playable().length} pytań · lata 2024–2026</span></span>${S.branch === 'all' ? `<span style="color:var(--ink2)">${ic('check', 24)}</span>` : ''}</button>
+<div class="list">${Object.entries(BR).filter(([k]) => BRN[k]).map(([k, l]) => `<button class="li" data-br="${k}" data-back="1" aria-pressed="${S.branch === k}"><span class="ibg">${ic('book', 20)}</span><span class="sp col"><span class="tt">${esc(l)}</span><span class="sm">Opanowano ${mastery(k)}% · ${pyt(BRN[k])}</span></span>${S.branch === k ? `<span style="color:var(--ink2)">${ic('check', 22)}</span>` : `<span class="chev">${ic('chev', 22)}</span>`}</button>`).join('')}</div></div>`;
+let MF = 'all';
+V.mistakes = () => { const all = Object.entries(S.mist).filter(([id]) => QBY[id] && QBY[id].status !== 'outdated').map(([id, m]) => ({q:QBY[id], m})).sort((a, b) => b.m.t - a.m.t);
+  const brs = [...new Set(all.map(x => x.q.branch))].slice(0, 4); const f = all.filter(x => MF === 'all' || (MF === 'duel' ? ['duel','bot'].includes(x.m.src) : MF === 'exam' ? x.m.src === 'exam' : MF === 'train' ? x.m.src === 'train' : x.q.branch === MF));
+  return `${tb('Moje błędy')}<div class="stack" style="padding-bottom:16px"><section class="vs" style="text-align:left;padding:20px"><div class="row" style="gap:14px"><span class="ibg" style="background:rgba(108,171,221,.25);color:#fff;width:48px;height:48px">${ic('history', 26)}</span><span class="col"><b class="serif" style="font-size:22px">${pyt(all.length)}</b><span class="small" style="opacity:.8">do powtórzenia</span></span></div><button class="btn skyw" style="margin-top:16px" data-act="mtrain" ${all.length ? '' : 'disabled'}>${ic('replay', 20)}Ćwicz błędy</button></section>
+<div class="chips">${[['all','Wszystkie'],['duel','Pojedynki'],['exam','Egzamin próbny'],['train','Szybki trening']].concat(brs.map(b => [b, BR[b]])).map(([k, l]) => `<button class="chip ${MF === k ? 'on' : ''}" data-mf="${k}" aria-pressed="${MF === k}">${esc(l)}</button>`).join('')}</div>
+${f.slice(0, 100).map(({q, m}) => `<article class="mcard"><div class="row"><span class="qtag">${esc(BR[q.branch])}</span><span class="sp"></span><span class="xs mute">${SRC[m.src] || 'Pojedynek'} · ${relDay(m.t)}</span></div><p class="med" style="margin:12px 0 8px;font-size:16px">${esc(q.question)}</p>${m.p ? `<div class="ans no">${ic('close', 18)}<span>Twoja odpowiedź: ${m.p} · ${esc(q.options[m.p])}</span></div>` : `<div class="ans no">${ic('close', 18)}<span>Brak odpowiedzi</span></div>`}<div class="ans ok">${ic('check', 18)}<span>Poprawna odpowiedź: ${q.correctAnswer} · ${esc(q.options[q.correctAnswer])}</span></div>${m.c ? `<p class="xs mute" style="margin:8px 0 0">Jeszcze 1 poprawna odpowiedź, aby usunąć pytanie z listy.</p>` : ''}</article>`).join('') || `<p class="note" style="margin:24px">${all.length ? 'Brak błędów w tym filtrze.' : 'Nie masz błędów do powtórki. Pytanie znika z listy po dwóch poprawnych odpowiedziach z rzędu.'}</p>`}</div>`; };
+const RK = {};
+const rkWin = tab => tab === 'all' ? 'all' : tab === 'week' ? weekKey() : warsawDate().slice(0, 7);
+V.rank = () => { const tab = S.rtab || 'all'; const c = LB[tab]; const unit = tab === 'all' ? 'ELO' : 'pkt'; const list = c ? c.list : null; const me = list ? list.findIndex(x => x.id === uid) : -1;
+  if (list && me >= 0 && RK[tab] == null) { const prev = S.lastRank[tab]; RK[tab] = prev && prev.w === rkWin(tab) ? prev.r - (me + 1) : 0; S.lastRank[tab] = {r:me + 1, w:rkWin(tab)}; save(); }
+  return `${tb('Ranking')}<div class="stack" style="padding-bottom:16px"><div class="seg" role="tablist">${[['week','Tydzień'],['month','Miesiąc'],['all','Ogółem']].map(([k, l]) => `<button role="tab" data-rtab="${k}" class="${tab === k ? 'on' : ''}" aria-selected="${tab === k}">${l}</button>`).join('')}</div>
+${!ready() ? '<p class="note card">Ranking jest dostępny po połączeniu z internetem.</p>' : !list ? '<p class="note card">Wczytywanie…</p>' : !list.length ? `<p class="note card">${c.err ? 'Nie udało się wczytać rankingu.' : 'Brak wyników w tym okresie. Zagraj pojedynek, aby pojawić się w rankingu.'}</p>` : `<div class="card" style="padding:0;overflow:hidden">${podium(list, unit)}</div>
+${list.length > 3 ? `<div class="list">${list.slice(3, 50).map((x, i) => `<div class="li"><span class="small mute" style="width:22px;text-align:center">${i + 4}</span><span class="av sm" style="background:var(--chip);color:var(--ink2)">${esc(ini(x.n))}</span><span class="sp tt" style="font-weight:${x.id === uid ? 700 : 400}">${esc(short(x.n))}${x.id === uid ? ' (Ty)' : ''}</span><span class="val">${num(x.v)}</span></div>`).join('')}</div>` : ''}
+${me >= 0 ? `<div class="card row" style="border:2px solid var(--sky);padding:14px 16px;gap:14px"><b style="color:var(--ink2);width:26px;text-align:center">${me + 1}</b><span class="av sm n">${esc(ini(S.name))}</span><span class="sp col"><span class="t16">${esc(short(S.name))} (Ty)</span><span class="small mute">${num(list[me].v)} ${unit}${tab === 'all' ? ' · ' + S.wins + ' ' + plural(S.wins, 'wygrana', 'wygrane', 'wygranych') : ''}</span></span>${RK[tab] ? `<b style="color:${RK[tab] > 0 ? 'var(--ok)' : 'var(--no)'}">${RK[tab] > 0 ? '↑' : '↓'} ${Math.abs(RK[tab])}</b>` : ''}</div>` : ''}`}
+<p class="notel">${tab === 'all' ? 'Ranking ELO zmienia się wyłącznie po pojedynkach online. Pojedynki z botem i trening nie wpływają na ELO.' : 'Punkty ze wszystkich pojedynków i treningów. ' + (tab === 'week' ? 'Liga Tygodniowa kończy się w niedzielę o 23:59 czasu polskiego.' : 'Suma punktów z tygodni przypadających na bieżący miesiąc.')}</p></div>`; };
+V.badges = () => { const n = badgeCount(); return `${tb('Odznaki')}<div class="stack" style="padding-bottom:16px"><div class="card" style="padding:16px 20px"><div class="row" style="margin-bottom:10px"><span class="t16">Zdobyte odznaki</span><span class="sp"></span><span class="med" style="color:var(--ink2)">${n} z ${BADGES.length}</span></div><div class="ptrack"><i style="width:${100 * n / BADGES.length}%;background:var(--sky)"></i></div></div>
+<div class="bgrid">${BADGES.map(([k, l, i]) => { const on = !!S.badges[k]; return `<div class="bdg ${on ? '' : 'off'}" ${on ? `title="Zdobyta ${new Date(S.badges[k]).toLocaleDateString('pl-PL')}"` : ''}><span class="bc">${ic(on ? i : 'lock', on ? 24 : 22)}</span><span>${l}</span><span class="sr">${on ? 'zdobyta' : 'niezdobyta'}</span></div>`; }).join('')}</div>
+<p class="notel">Odznaka „Mecenas” wymaga wygranej z botem na najwyższym poziomie trudności. „Błyskawica” – poprawna odpowiedź w pojedynku w mniej niż 2 sekundy.</p></div>`; };
+/* ---------- profil i strony informacyjne ---------- */
+V.profile = () => { const u = authUser, g = u && !u.isAnonymous; const pos = myPos();
+  return `${hdr('Profil')}<div class="abar"><button class="ib" data-act="more" aria-label="Więcej opcji">${ic('more', 24)}</button></div><div class="stack" style="padding-bottom:16px">
+<div class="card col" style="align-items:center;text-align:center;gap:6px;padding:24px 16px 18px"><span class="av xl n">${esc(ini(S.name))}</span><b class="serif" style="font-size:24px;color:var(--ink2);margin-top:8px">${esc(S.name)}</b><span class="small mute">${num(S.rating)} ELO · ${rankOf(S.rating)}${pos ? ' · miejsce ' + pos + ' w rankingu' : ''}</span><div class="stats" style="width:100%;margin-top:14px"><div><b>${S.games}</b><span>Pojedynki</span></div><div><b>${S.wins}</b><span>Wygrane</span></div><div><b>${S.answered ? Math.round(100 * S.correct / S.answered) : 0}%</b><span>Skuteczność</span></div></div></div>
+<div class="list">${li(g ? '' : 'data-act="google"', 'google', 'Konto Google', g ? 'Połączone · ' + (u.email || '') : 'Niepołączone · dotknij, aby połączyć')}${li('data-act="rename"', 'user', 'Nazwa wyświetlana', S.name)}</div>
+<div class="list">${li('data-act="theme"', 'moon', 'Motyw', {light:'Jasny', dark:'Ciemny', auto:'Systemowy'}[S.theme] || 'Jasny')}${li('data-act="size"', 'text', 'Rozmiar tekstu', S.size === 'large' ? 'Duży' : 'Standardowy')}${li('data-act="remind"', 'bell', 'Przypomnienie o nauce', S.remind ? 'Codziennie o ' + S.remind : isNative ? 'Wyłączone' : 'Dostępne w aplikacji na Androida')}</div>
+<div class="list">${li('data-go="source"', 'book', 'Źródło pytań i zastrzeżenia', '')}${li('data-go="privacy"', 'shield', 'Polityka prywatności', '')}${li('data-go="about"', 'info', 'O aplikacji', 'Wersja ' + VER)}</div>
+${g ? `<button class="btn out" data-act="signout">Wyloguj się</button>` : ''}</div>`; };
+const infoCard = (i, t, txt) => `<div class="card"><div class="row" style="gap:12px;margin-bottom:10px"><span class="ibg">${ic(i, 22)}</span><h2 class="ctitle" style="margin:0">${t}</h2></div><div class="prose">${txt}</div></div>`;
+V.source = () => `${tb('Źródło pytań')}<div class="stack" style="padding-bottom:16px">${infoCard('doc', 'Źródło pytań', '<p>Pytania pochodzą z oficjalnych zestawów egzaminów wstępnych na aplikację adwokacką i radcowską z lat 2024–2026 (28.09.2024, 27.09.2025, 26.09.2026) wraz z wykazami prawidłowych odpowiedzi ogłoszonymi przez Ministra Sprawiedliwości.</p>')}
+${infoCard('book', 'Stan prawny', '<p>Odpowiedzi do arkuszy 2024 i 2025 odpowiadają stanowi prawnemu z dnia egzaminu. Podstawy prawne sprawdzono pod kątem zmian w Dzienniku Ustaw do 29.11.2026 r. Pytania, które utraciły aktualność wskutek zmian przepisów, zostały wyłączone z gier.</p>')}
+${infoCard('shield', 'Zastrzeżenie', '<p>Aplikacja nie jest oficjalnym produktem Ministerstwa Sprawiedliwości i nie zastępuje samodzielnej analizy przepisów. Nie stanowi porady prawnej.</p>')}
+${infoCard('info', 'Prywatność', '<p>Wyniki są przechowywane na urządzeniu. Do rankingu online przekazywane są wyłącznie nazwa wyświetlana, wynik ELO i punkty.</p>')}</div>`;
+V.privacy = () => `${tb('Polityka prywatności')}<div class="stack" style="padding-bottom:16px">${infoCard('shield', 'Jakie dane przetwarzamy', '<p>Nazwa wyświetlana, wynik ELO, liczba pojedynków i wygranych oraz punkty Ligi Tygodniowej – w celu prowadzenia rankingu i pojedynków online. Przy logowaniu przez Google dodatkowo identyfikator konta i adres e-mail (wyłącznie do przypisania wyników do konta).</p>')}
+${infoCard('doc', 'Gdzie są przechowywane', '<p>Historia odpowiedzi, błędy, odznaki i egzaminy próbne są zapisywane tylko na urządzeniu. Dane rankingu i pojedynków online są przechowywane w Firebase (Google) w regionie Unii Europejskiej (europe-west1).</p>')}
+${infoCard('info', 'Twoje prawa', '<p>Możesz w każdej chwili zmienić nazwę wyświetlaną, wylogować się lub usunąć aplikację wraz z danymi zapisanymi na urządzeniu. W sprawie usunięcia danych z rankingu skontaktuj się z autorem aplikacji.</p>')}</div>`;
+V.about = () => `${tb('O aplikacji')}<div class="stack" style="padding-bottom:16px"><div class="card col" style="align-items:center;text-align:center;gap:10px;padding:28px 20px"><div class="logo" style="width:80px;height:80px;border-radius:22px">${ic('gavel', 42)}</div><b class="serif" style="font-size:24px;color:var(--ink2)">Aplikant Polska</b><span class="small mute">Wersja ${VER}</span><p class="small" style="margin:6px 0 0">Pojedynki 1 na 1, trening z botem i egzamin próbny na podstawie oficjalnych testów na aplikację adwokacką i radcowską.</p><p class="small mute" style="margin:0">Autor: Zafarbek Ergashov</p></div>
+<div class="list">${li('data-go="source"', 'book', 'Źródło pytań i zastrzeżenia', '')}${li('data-go="privacy"', 'shield', 'Polityka prywatności', '')}</div></div>`;
+let SQ = '';
+V.search = () => `${tb('Szukaj pytań')}<div class="stack" style="padding-bottom:16px"><input class="txt" id="sq" type="search" placeholder="Wpisz słowo, np. hipoteka" value="${esc(SQ)}" aria-label="Szukaj w pytaniach" autocomplete="off" style="background:var(--card)"><div id="sres">${searchRes()}</div></div>`;
+function searchRes() { const t = SQ.trim().toLowerCase(); if (t.length < 3) return '<p class="note">Wpisz co najmniej 3 znaki. Przeszukujemy treść pytań, odpowiedzi i podstawy prawne.</p>';
+  const r = playable().filter(q => (q.question + ' ' + Object.values(q.options).join(' ') + ' ' + q.legalBasis).toLowerCase().includes(t)).slice(0, 40);
+  return r.length ? `<p class="small mute" style="margin:0 8px 8px">Znaleziono: ${r.length}${r.length === 40 ? '+' : ''}</p><div class="stack">${reviewList(r.map(q => ({q, ok:true, p:q.correctAnswer, n:q.year + '/' + q.n})))}</div>` : '<p class="note">Brak wyników.</p>'; }
+/* arkusze dolne */
+function sheet(html, onClick) { const o = document.createElement('div'); o.className = 'ov'; o.innerHTML = `<div class="sheet" role="dialog" aria-modal="true">${html}</div>`; o.addEventListener('click', ev => { if (ev.target === o || ev.target.closest('[data-close]')) { o.remove(); return; } onClick && onClick(ev, o); }); document.body.appendChild(o); const f = o.querySelector('input,button'); if (f) f.focus(); return o; }
+function confirmBox(txt, ok, okLabel = 'Zakończ') { sheet(`<h3>${txt}</h3><div class="grid2"><button class="btn out" data-close>Wróć</button><button class="btn" data-yes>${okLabel}</button></div>`, (ev, o) => { if (ev.target.closest('[data-yes]')) { o.remove(); ok(); } }); }
+const choice = (title, opts, cur, cb) => sheet(`<h3>${title}</h3><div role="radiogroup">${opts.map(([k, l]) => `<button class="radio ${cur === k ? 'on' : ''}" role="radio" aria-checked="${cur === k}" data-v="${k}"><i></i><span class="tt">${l}</span></button>`).join('')}</div>`, (ev, o) => { const b = ev.target.closest('[data-v]'); if (b) { o.remove(); cb(b.dataset.v); } });
 /* ---------- zdarzenia ---------- */
+function afterRender() { const car = $('#car'); if (car) car.addEventListener('scroll', () => { const i = Math.round(car.scrollLeft / car.clientWidth); document.querySelectorAll('#dots i').forEach((d, k) => d.classList.toggle('on', k === i)); }, {passive:true});
+  if (view === 'rank') loadLB(S.rtab || 'all');
+  if (['home','profile'].includes(view)) loadLB('all');
+  const sq = $('#sq'); if (sq) sq.addEventListener('input', () => { SQ = sq.value; $('#sres').innerHTML = searchRes(); }); }
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-go],[data-act],[data-cat],[data-diff],[data-rtab],[data-th],[data-xstart],[data-xa],[data-xf],.opt'); if (!t || t.closest('.ov')) return;
-  if (t.dataset.xa) { const x = X(); x.ans[x.i] = x.ans[x.i] === t.dataset.xa ? '' : t.dataset.xa; save(); document.querySelectorAll('.opt').forEach(b => { const on = x.ans[x.i] === b.dataset.xa; b.classList.toggle('pick', on); b.setAttribute('aria-pressed', on); }); return; }
-  if (t.classList.contains('opt')) { if (G.mode === 'online') onlinePick(t.dataset.k); else localPick(t.dataset.k); return; }
-  if (t.dataset.go) { go(t.dataset.go); return; }
-  if (t.dataset.cat) { S.cat = t.dataset.cat; save(); render(); return; }
-  if (t.dataset.diff) { S.diff = t.dataset.diff; save(); render(); return; }
-  if (t.dataset.rtab) { S.rtab = t.dataset.rtab; save(); render(); loadLB(); return; }
-  if (t.dataset.th) { S.theme = t.dataset.th; save(); applyTheme(); render(); return; }
-  if (t.dataset.xf) { S.xf = t.dataset.xf; save(); render(); return; }
-  if (t.dataset.xstart) { const k = t.dataset.xstart; const x = X(); if (x && !x.done) confirmBox('Rozpocząć nową symulację? Niedokończona zostanie usunięta.', () => examStart(k), 'Rozpocznij'); else examStart(k); return; }
-  const a = t.dataset.act, x = X();
+  const t = e.target.closest('[data-go],[data-act],[data-br],[data-year],[data-diff],[data-bn],[data-bs],[data-rtab],[data-xsrc],[data-xa],[data-xtab],[data-xj],[data-mf],.opt'); if (!t || t.closest('.ov')) return;
+  const D = t.dataset;
+  if (D.xa) { const x = X(); x.ans[x.i] = x.ans[x.i] === D.xa ? '' : D.xa; save(); document.querySelectorAll('.opt').forEach(b => { const on = x.ans[x.i] === b.dataset.xa; b.classList.toggle('sel', on); b.setAttribute('aria-checked', on); }); return; }
+  if (t.classList.contains('opt')) { if (!G || t.disabled) return; if (G.mode === 'online') onlinePick(D.k); else localPick(D.k); return; }
+  if (D.go) { go(D.go); return; }
+  if (D.br) { S.branch = D.br; save(); if (D.back) back(); else render(); return; }
+  if (D.year) { S.year = D.year; save(); render(); return; }
+  if (D.diff) { S.bot.diff = D.diff; save(); render(); return; }
+  if (D.bn) { S.bot.n = +D.bn; save(); render(); return; }
+  if (D.bs) { S.bot.sec = +D.bs; save(); render(); return; }
+  if (D.rtab) { S.rtab = D.rtab; save(); render(); return; }
+  if (D.xsrc) { S.xsrc = D.xsrc; save(); render(); return; }
+  if (D.xtab) { XTAB = +D.xtab; render(); return; }
+  if (D.xj) { X().i = +D.xj; save(); stack.pop(); view = 'xq'; render(); window.scrollTo(0, 0); return; }
+  if (D.mf) { MF = D.mf; render(); return; }
+  const a = D.act, x = X();
   switch (a) {
+    case 'back': back(); break;
+    case 'close':
+      if (view === 'match') { if (G && hasOp() && !G.done) confirmBox('Poddać pojedynek? Zostanie zaliczony jako przegrana.', () => { clearTimers(); G.forfeit = true; if (G.mode === 'online' && mRef) { mRef.off(); mRef.child('on/' + uid).onDisconnect().cancel(); mRef.child('on/' + uid).set(false); mRef = null; M = null; } G.res = G.res.filter(Boolean); finish(); }, 'Poddaj'); else { clearTimers(); if (G && G.res.length) finish(); else go('home', true); } }
+      else if (view === 'xq') { pauseExam(); go('exam', true); toast('Egzamin wstrzymany'); }
+      else go(view === 'xres' ? 'exam' : 'home', true); break;
     case 'find': findOnline(); break;
-    case 'invite': cancelSearch(); invite(); break;
+    case 'cancel': cancelSearch(); render(); break;
+    case 'invite': invite(); break;
     case 'bot': startBot(); break;
-    case 'cancel': cancelSearch(); go('duelmenu'); break;
+    case 'train': startTrain(); break;
     case 'share': share(); break;
-    case 'copy': copy(); break;
+    case 'copy': copy(false); break;
     case 'next': localNext(); break;
-    case 'home': go('home'); break;
+    case 'home': go('home', true); break;
+    case 'again': if (G.mode === 'online' || G.mode === 'shadow') { go('duel', true); findOnline(); } else if (G.mode === 'bot') startBot(); else if (G.retry) { const ids = Object.keys(S.mist).filter(id => QBY[id] && QBY[id].status !== 'outdated'); if (ids.length) { startTrain(shuffle(ids.map(id => QBY[id])).slice(0, 10), 'Powtórka błędów'); G.retry = 1; } else { toast('Brak błędów do powtórki'); startTrain(); } } else startTrain(); break;
     case 'google': googleSignIn(); break;
     case 'signout': signOut(); break;
-    case 'mistakes': { const ids = Object.keys(S.mist).filter(id => QBY[id] && QBY[id].status !== 'outdated'); if (!ids.length) { toast('Brak błędów do powtórki'); break; } startPractice(shuffle(ids.map(id => QBY[id])).slice(0, 10), 'Powtórka błędów', 0); break; }
-    case 'catpractice': startPractice(pickQs(S.pcount, S.cat), S.cat === 'all' ? 'Ćwiczenia: wszystkie działy' : 'Ćwiczenia: ' + CATS[S.cat], S.ptimer); break;
-    case 'quit': if (G && G.mode !== 'practice') { confirmBox('Poddać pojedynek? Zostanie zaliczony jako przegrana.', () => { clearTimers(); G.forfeit = true; if (G.mode === 'online' && mRef) { mRef.off(); mRef.child('on/' + uid).onDisconnect().cancel(); mRef.child('on/' + uid).set(false); mRef = null; M = null; } G.res = G.res.filter(Boolean); finish(); }, 'Poddaj'); } else { clearTimers(); if (G && G.res.length) finish(); else go('home'); } break;
-    case 'xresume': go('xq'); xTick(); break;
-    case 'xnext': if (x.i + 1 < x.ids.length) { x.i++; save(); render(); window.scrollTo(0, 0); } else { const n = x.ans.filter(v => !v).length; confirmBox(n ? `Bez odpowiedzi: ${n} ${plural(n, 'pytanie', 'pytania', 'pytań')}. Zakończyć egzamin?` : 'Zakończyć egzamin i zobaczyć wynik?', () => examFinish()); } break;
+    case 'mtrain': { const ids = Object.keys(S.mist).filter(id => QBY[id] && QBY[id].status !== 'outdated'); if (!ids.length) { toast('Brak błędów do powtórki'); break; } startTrain(shuffle(ids.map(id => QBY[id])).slice(0, 10), 'Powtórka błędów'); G.retry = 1; break; }
+    case 'xstart': if (x && !x.done) confirmBox('Rozpocząć nowy egzamin? Niedokończony zostanie usunięty.', () => examStart(S.xsrc), 'Rozpocznij'); else examStart(S.xsrc); break;
+    case 'xresume': resumeExam(); break;
+    case 'xnext': if (x.i + 1 < x.ids.length) { x.i++; save(); render(); window.scrollTo(0, 0); } else go('xmap'); break;
     case 'xprev': if (x.i > 0) { x.i--; save(); render(); window.scrollTo(0, 0); } break;
     case 'xflag': x.flag = x.flag.includes(x.i) ? x.flag.filter(v => v !== x.i) : x.flag.concat(x.i); save(); render(); break;
-    case 'xmap': xMap(); break;
-    case 'xend': { const n = x.ans.filter(v => !v).length; confirmBox(`Zakończyć egzamin teraz?${n ? ' Bez odpowiedzi: ' + n + '.' : ''}`, () => examFinish()); break; }
-    case 'xpause': clearInterval(XT); go('exam'); break;
+    case 'xpause': pauseExam(); go('exam', true); toast('Egzamin wstrzymany – możesz wrócić w dowolnej chwili'); break;
+    case 'xend': { const n = x.ans.filter(v => !v).length; confirmBox(`Zakończyć i ocenić egzamin?${n ? ' Bez odpowiedzi: ' + pyt(n) + '.' : ''}`, () => examFinish()); break; }
+    case 'xbad': { const e = X(); RV = e.ids.map((id, k) => ({q:xq(k), p:e.ans[k] || '-', ok:xq(k).correctAnswer === e.ans[k], n:k + 1})).filter(r => !r.ok); RVT = 'Analiza błędów'; const rv = RV, rt = RVT; go('review'); RV = rv; RVT = rt; render(); break; }
+    case 'xpractice': { const e = X(); const bad = e.ids.map((id, k) => xq(k)).filter((q, k) => q.correctAnswer !== e.ans[k]); startTrain(shuffle(bad).slice(0, 10), 'Ćwicz błędy'); break; }
+    case 'more': sheet(`<h3>Aplikant Polska</h3><div class="list" style="padding:0">${li('data-to="source"', 'book', 'Źródło pytań i zastrzeżenia', '')}${li('data-to="privacy"', 'shield', 'Polityka prywatności', '')}${li('data-to="about"', 'info', 'O aplikacji', 'Wersja ' + VER)}</div>`, (ev, o) => { const b = ev.target.closest('[data-to]'); if (b) { o.remove(); go(b.dataset.to); } }); break;
+    case 'rename': sheet(`<h3>Nazwa wyświetlana</h3><form id="rnf" class="stack"><input class="txt" id="rn" maxlength="24" value="${esc(S.name)}" aria-label="Nazwa wyświetlana" required><div class="grid2"><button type="button" class="btn out" data-close>Anuluj</button><button class="btn">Zapisz</button></div></form>`); break;
+    case 'theme': choice('Motyw', [['light','Jasny'],['dark','Ciemny'],['auto','Systemowy']], S.theme, v => { S.theme = v; save(); applyTheme(); render(); }); break;
+    case 'size': choice('Rozmiar tekstu', [['std','Standardowy'],['large','Duży']], S.size, v => { S.size = v; save(); applyTheme(); render(); }); break;
+    case 'remind': if (!isNative) { toast('Przypomnienia działają w aplikacji na Androida'); break; } choice('Przypomnienie o nauce', [['','Wyłączone'],['08:00','Codziennie o 8:00'],['13:00','Codziennie o 13:00'],['19:00','Codziennie o 19:00'],['21:00','Codziennie o 21:00']], S.remind, v => setReminder(v)); break;
   }
 });
-document.addEventListener('change', e => { const id = e.target.id; if (id === 'fcity' || id === 'funi') { S[id] = e.target.value; save(); loadLB(); } if (id === 'pcount') { S.pcount = +e.target.value; save(); } if (id === 'ptimer') { S.ptimer = +e.target.value; save(); } });
 document.addEventListener('submit', e => { e.preventDefault(); const id = e.target.id;
-  if (id === 'onbf') { const v = $('#nm').value.trim(); if (!v) return; S.name = v.slice(0, 24); tickPassa(); save(); pushProfile(); go('home'); if (S.pendingCode) { linkDone = false; checkLink(); } }
-  else if (id === 'pf') { const v = $('#pn').value.trim(); if (v) S.name = v.slice(0, 24); S.city = $('#pc').value; S.uni = $('#pu').value; save(); pushProfile(); toast('Zapisano'); render(); }
+  if (id === 'onbf') { const v = $('#nm').value.trim(); if (!v) return; S.name = v.slice(0, 24); tickPassa(); save(); pushProfile(); go('home', true); if (S.pendingCode) { linkDone = false; checkLink(); } }
+  else if (id === 'rnf') { const v = $('#rn').value.trim(); if (v) { S.name = v.slice(0, 24); save(); pushProfile(); delete LB.all; toast('Zapisano'); } e.target.closest('.ov').remove(); render(); }
   else if (id === 'joinf') joinCode($('#jc').value); });
-/* przejście do rankingu ładuje dane */
-const _V_rank = V.rank; V.rank = () => { setTimeout(loadLB, 0); return _V_rank(); };
 /* ---------- start ---------- */
 fbInit();
-if (isNative) { const App = plug('App'); if (App) { App.addListener('appUrlOpen', ev => handleDeepLink(ev.url)); App.getLaunchUrl && App.getLaunchUrl().then(r => r && r.url && handleDeepLink(r.url)).catch(() => {}); App.addListener('backButton', () => { if (view === 'home') App.exitApp && App.exitApp(); else if (['match', 'xq', 'search', 'wait'].includes(view)) { /* blokada w trakcie gry */ } else go('home'); }); } }
-else { const d = new URLSearchParams(location.search).get('d'); if (d && /Android/i.test(navigator.userAgent)) { setTimeout(() => modal(`<h3 style="margin-top:0">Zaproszenie do pojedynku</h3><p class="mute">Masz aplikację Aplikant Polska? Otwórz zaproszenie w aplikacji albo graj w przeglądarce.</p><div style="display:grid;gap:8px"><a class="btn em" style="text-decoration:none" href="intent://duel/${esc(d)}#Intent;scheme=aplikantpolska;package=pl.aplikantpolska.app;end">Otwórz w aplikacji</a><button class="btn ghost" data-close>Graj w przeglądarce</button></div>`), 300); } }
+if (isNative) { const App = plug('App'); if (App) { App.addListener('appUrlOpen', ev => handleDeepLink(ev.url)); App.getLaunchUrl && App.getLaunchUrl().then(r => r && r.url && handleDeepLink(r.url)).catch(() => {}); App.addListener('backButton', () => { const ov = document.querySelector('.ov'); if (ov) { ov.remove(); return; } if (view === 'home') App.exitApp && App.exitApp(); else if (view === 'match') { const c = $('[data-act=close]'); if (c) c.click(); } else if (view === 'xq') { pauseExam(); go('exam', true); } else if (TOP.includes(view) || view === 'onb') go('home', true); else back(); }); } }
+else { const d = new URLSearchParams(location.search).get('d'); if (d && /Android/i.test(navigator.userAgent)) setTimeout(() => sheet(`<h3>Zaproszenie do pojedynku</h3><p class="small mute">Masz aplikację Aplikant Polska? Otwórz zaproszenie w aplikacji albo graj w przeglądarce.</p><div class="stack"><a class="btn" href="intent://duel/${esc(d)}#Intent;scheme=aplikantpolska;package=pl.aplikantpolska.app;end">Otwórz w aplikacji</a><button class="btn out" data-close>Graj w przeglądarce</button></div>`), 300); }
 let cached = null; try { cached = JSON.parse(localStorage.getItem(KEY + '-q') || 'null'); } catch (e) {}
-fetch('questions.json').then(r => r.json()).then(d => { setQ(cached && cached.length > 100 && (S.qver || 1) > 1 ? cached : d); tickPassa(); if (!S.name) go('onb'); else go('home'); }).catch(() => { if (cached) { setQ(cached); go(S.name ? 'home' : 'onb'); } else $('#app').innerHTML = '<div class="center"><h1>Nie udało się wczytać pytań</h1></div>'; });
+fetch('questions.json').then(r => r.json()).then(d => { setQ(cached && cached.length > 100 && cached[0].branch && (S.qver || 1) > 1 ? cached : d); if (S.name) tickPassa(); checkBadges(); go(S.name ? 'home' : 'onb', true); }).catch(() => { if (cached) { setQ(cached); go(S.name ? 'home' : 'onb', true); } else $('#app').innerHTML = '<div class="center"><h1>Nie udało się wczytać pytań</h1></div>'; });
 })();

@@ -1,1 +1,0 @@
-window.FB_CONFIG={};window.WEB_URL='http://127.0.0.1:8796/index.html';

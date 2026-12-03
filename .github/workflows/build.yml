@@ -51,8 +51,8 @@ jobs:
           mv app/build/outputs/bundle/release/app-release.aab ../Aplikant-Polska.aab
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: Aplikant Polska 1.0.${{ github.run_number }}
+          tag_name: v1.1.${{ github.run_number }}
+          name: Aplikant Polska 1.1.${{ github.run_number }}
           body: |
             Aplikant-Polska.apk – plik do bezpośredniej instalacji na telefonie z Androidem.
             Wersja w przeglądarce: https://zafarbekergashov.github.io/aplikant-polska/
